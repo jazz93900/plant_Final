@@ -8,10 +8,12 @@
 [![Classes](https://img.shields.io/badge/Classes-38_PlantVillage-brightgreen)](checkpoints/mobilenet_v3_metadata.json)
 [![Model Footprint](https://img.shields.io/badge/Model_Size-4.48_MB-blue)](#-5-deep-learning-model--benchmark-performance)
 [![Inference Speed](https://img.shields.io/badge/CPU_Latency-%3C12ms-blue)](#-5-deep-learning-model--benchmark-performance)
+[![OpenCLIP](https://img.shields.io/badge/OpenCLIP-ViT--B--32_OOD_Gate-8A2BE2)](src/leaf_validator.py)
+[![Sarvam AI](https://img.shields.io/badge/Dr._AgriBot-Sarvam_AI_(EN%2FHI%2FKN)-FF6F00)](src/chatbot.py)
 [![Google Colab](https://img.shields.io/badge/Colab_Training-T4_GPU-F9AB00?logo=googlecolab&logoColor=white)](#-10-google-colab-cloud-training-guide)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-> **AgriVision** is a production-grade, edge-optimized agricultural diagnostics platform that classifies **38 distinct crop disease conditions** across **14 major agricultural crops** with **99.73% validation accuracy** in **under 12 milliseconds**. Featuring a multi-stage **Botanical Leaf Quality Gate**, **Grad-CAM visual explainability**, and microclimate-aware agronomic guidance, AgriVision empowers farmers, agronomists, and home gardeners with reliable, non-hallucinating AI diagnostics.
+> **AgriVision** is a production-grade, edge-optimized agricultural diagnostics platform that classifies **38 distinct crop disease conditions** across **14 major agricultural crops** with **99.73% validation accuracy** in **under 12 milliseconds**. Featuring a multi-stage **Botanical Leaf & OpenCLIP Quality Gate**, **Grad-CAM visual explainability**, microclimate-aware agronomic guidance, and **Dr. AgriBot**—a multilingual (English, Hindi, Kannada) text and voice assistant powered by **Sarvam AI**—AgriVision empowers farmers, agronomists, and home gardeners with reliable, non-hallucinating AI diagnostics.
 
 ---
 
@@ -44,11 +46,13 @@
 
 ### The Solution: AgriVision v2.0
 * **99.73% Validation Accuracy Across 38 Classes:** Expanded coverage over 14 essential food and cash crops (Apple, Blueberry, Cherry, Corn, Grape, Orange, Peach, Bell Pepper, Potato, Raspberry, Soybean, Squash, Strawberry, and Tomato).
-* **Multi-Stage Botanical Leaf Quality Gate (`src/leaf_validator.py`):** Pre-inference computer vision pipeline that automatically detects and rejects non-leaf inputs (skin tones, objects, blur, under/overexposure, and synthetic graphics) before triggering the neural network.
+* **Multi-Stage Botanical Leaf Quality Gate & Zero-Shot OpenCLIP (`src/leaf_validator.py`):** Pre-inference computer vision + **OpenCLIP (`ViT-B-32`)** pipeline that automatically detects and rejects non-leaf inputs—including skin tones, green fruits (guava, green apple, mango, lime), green vegetables (cucumber, capsicum), blur, under/overexposure, and synthetic graphics—before triggering the neural network.
 * **Sub-12ms Local CPU Inference:** Ultra-compact **4.48 MB** MobileNetV3-Small model executes in real-time on commodity laptops, Raspberry Pi, and mobile devices without dedicated GPUs.
 * **Explainable AI (Grad-CAM):** Backpropagates gradients into the final convolutional layer to generate high-resolution lesion heatmaps, pinpointing necrotic and chlorotic tissue.
+* **Dr. AgriBot — Multilingual AI Chat & Voice Assistant (`src/chatbot.py`):** Powered by **Sarvam AI** (`sarvam-105b-conversations` LLM, `saaras:v3` Speech-to-Text, and `bulbul:v3` Text-to-Speech) in **English**, **Hindi (हिन्दी)**, and **Kannada (ಕನ್ನಡ)**. Provides scan-grounded advice, drafts and submits persisted support tickets on confirmation, and dials the National Kisan Helpline (`1800-180-1551`) only when explicitly requested.
+* **Full Multilingual UI (EN / HI / KN):** Native UI translation dictionaries across both the React Web Dashboard and Expo Mobile App with instant language switching and Dark/Light themes.
 * **Climate-Aware Diagnostics:** Integrates real-time GPS weather from Open-Meteo to assess fungal spore germination risks based on relative humidity and ambient temperature.
-* **Comprehensive Prescriptions:** Curated organic remedies, chemical treatments, dosage guidelines, and 1-tap direct dialing to the Government of India Kisan Call Centre (`1800-180-1551`).
+* **Comprehensive Prescriptions & Persisted Ticketing:** Curated organic remedies, chemical treatments, dosage guidelines, persisted support tickets (`data/tickets.json`), and 1-tap direct dialing to the Government of India Kisan Call Centre (`1800-180-1551`).
 
 ---
 
@@ -62,17 +66,17 @@
 
 ```mermaid
 flowchart TD
-    subgraph Clients["1. Multi-Platform User Interfaces"]
-        Mobile["📱 Mobile App (React Native / Expo 58)<br/>• 3-Slot Canopy Scanner<br/>• Microclimate Telemetry<br/>• 5-Step Triage Questionnaire<br/>• Kisan Support Desk (1800-180-1551)"]
-        Web["💻 Web Dashboard (React 18 / Vite)<br/>• Drag & Drop Leaf Upload<br/>• 1-Click Authentic Benchmark Demos<br/>• Interactive Grad-CAM Heatmap Slider<br/>• Real-Time Latency Meter"]
+    subgraph Clients["1. Multi-Platform User Interfaces (EN / HI / KN + Dark/Light Theme)"]
+        Mobile["📱 Mobile App (React Native / Expo 58)<br/>• Splash, Login & Farmer Profile Survey<br/>• 3-Slot Canopy Scanner & Triage<br/>• Microclimate Weather Telemetry<br/>• Dr. AgriBot Voice & Text Chat (expo-audio)<br/>• Support Tickets & Kisan Helpline (1800-180-1551)"]
+        Web["💻 Web Dashboard (React 18 / Vite)<br/>• Guided Onboarding & Farmer Questionnaire<br/>• Leaf Upload, Camera & 1-Click Benchmark Demos<br/>• Grad-CAM Heatmap Comparison Slider<br/>• Dr. AgriBot Voice/Text Assistant (EN/HI/KN)<br/>• Support Desk & Persisted Ticket History"]
     end
 
     subgraph API["2. Gateway & Microservice Layer"]
-        FastAPI["⚡ FastAPI REST Server (Uvicorn / Port 8000)<br/>• Endpoint: /predict (Single Leaf + Grad-CAM + Quality Gate)<br/>• Endpoint: /validate-leaf (Pre-Flight Botanical Gate)<br/>• Endpoint: /predict-batch (Canopy Ensemble Voting)<br/>• Interactive Swagger UI: /docs"]
+        FastAPI["⚡ FastAPI REST Server (Uvicorn / Port 8000)<br/>• Inference: /predict, /predict-json, /predict-batch<br/>• Validation: /validate-leaf<br/>• AgriBot: /chat/greeting, /chat, /voice-chat, /tts, /tts-audio/{id}<br/>• Support: GET/POST /tickets • Swagger UI: /docs"]
     end
 
     subgraph CV["3. Botanical Leaf Quality Gate (src/leaf_validator.py)"]
-        Gate["🛡️ Botanical Pre-Inference Quality Gate<br/>• Luminance & Dynamic Range Check (20 - 250)<br/>• Laplacian Focus / Sharpness Variance (σ² ≥ 8.0)<br/>• Green Chlorophyll Pigment Ratio (≥ 8%)<br/>• Combined Foliage Tissue Ratio (≥ 12%)<br/>• YCrCb Human Skin Tone Rejection<br/>• Blue/Magenta Non-Plant Color Detection<br/>• Flat Synthetic Vector / Cartoon Rejection"]
+        Gate["🛡️ OpenCV + OpenCLIP Pre-Inference Gate<br/>• Luminance & Dynamic Range Check (20 - 250)<br/>• Laplacian Focus / Sharpness Variance (σ² ≥ 8.0)<br/>• YCrCb Skin Tone & Non-Plant Color Rejection<br/>• Chlorophyll (≥ 8%) & Foliage Tissue Ratio (≥ 12%)<br/>• Morphology Blade Area & Organic Texture Check<br/>• Zero-Shot OpenCLIP (ViT-B-32) Leaf vs. Fruit/Object Gate<br/>  (with Sobel Venation + Circularity Offline Fallback)"]
     end
 
     subgraph DL["4. Deep Learning & Explainability Engine"]
@@ -80,18 +84,25 @@ flowchart TD
         GradCAM["🔥 Grad-CAM Explainability Engine<br/>• Gradient backpropagation to features[-1]<br/>• Jet Colormap overlay over necrotic lesions"]
     end
 
-    subgraph Agro["5. Agro-Intelligence & Decision Support"]
+    subgraph Bot["5. Dr. AgriBot & Ticket Store (src/chatbot.py)"]
+        Sarvam["🤖 Sarvam AI Multilingual Engine (EN / HI / KN)<br/>• LLM: sarvam-105b-conversations (Scan-Aware)<br/>• STT: saaras:v3 • TTS: bulbul:v3 (priya / kavitha)<br/>• Action Parser: DRAFT_TICKET, SUBMIT_TICKET, CALL_HELPLINE"]
+        Tickets["🎫 Persisted Support Tickets (data/tickets.json)"]
+    end
+
+    subgraph Agro["6. Agro-Intelligence & Decision Support"]
         Weather["⛅ Open-Meteo Weather API<br/>• Device GPS Microclimate Telemetry<br/>• Fungal Spore Germination Risk Matrix"]
         Remedies["💊 38-Class Agronomic Prescription Engine<br/>• Organic & Bio-fungicides<br/>• Chemical Active Ingredients & Dosages<br/>• Cultural Field Prevention Measures"]
     end
 
-    Clients -->|"Multipart Image / Base64"| API
+    Clients -->|"Multipart / Base64 / Voice Audio"| API
     API --> Gate
     Gate -->|"Rejected: is_leaf = false"| API
     Gate -->|"Passed: Authentic Leaf"| MobileNet
     MobileNet --> GradCAM
     MobileNet --> Remedies
     DL --> API
+    API <--> Sarvam
+    Sarvam <--> Tickets
     API --> Clients
     Clients <--> Weather
 ```
@@ -103,10 +114,11 @@ flowchart TD
 | Layer | Technologies | Purpose |
 | :--- | :--- | :--- |
 | **Deep Learning Framework** | **PyTorch 2.x, Torchvision, CUDA** | Transfer learning, mixed-precision (`torch.cuda.amp`) training, and gradient backpropagation for Grad-CAM. |
-| **Computer Vision** | **OpenCV (cv2), NumPy, PIL** | Botanical quality gating, YCrCb skin tone detection, HSV foliage segmentation, and Laplacian sharpness calculation. |
-| **Backend Microservice** | **FastAPI, Uvicorn, Pydantic** | Asynchronous high-performance RESTful API serving inferences with sub-12ms response latency. |
-| **Web Dashboard** | **React 18, Vite, Tailwind CSS, Lucide Icons** | Modern desktop UI with instant canvas validation, authentic 1-click benchmark demos, and Grad-CAM sliders. |
-| **Mobile Application** | **React Native, Expo SDK 58** | Cross-platform mobile app featuring native camera, GPS location, and offline-ready triage workflows. |
+| **Computer Vision & OOD Gate** | **OpenCV (cv2), OpenCLIP (`open-clip-torch`), NumPy, PIL** | Botanical quality gating, YCrCb skin tone detection, HSV foliage segmentation, Laplacian sharpness, and zero-shot `ViT-B-32` leaf-vs-fruit verification. |
+| **Multilingual AI & Voice Bot** | **Sarvam AI (`sarvamai`)** | Dr. AgriBot assistant using `sarvam-105b-conversations` (LLM), `saaras:v3` (Speech-to-Text), and `bulbul:v3` (Text-to-Speech) in English, Hindi, and Kannada. |
+| **Backend Microservice** | **FastAPI, Uvicorn, Pydantic** | Asynchronous high-performance RESTful API serving CNN inference, voice/text chat, TTS audio streaming, and persisted support tickets. |
+| **Web Dashboard** | **React 18, Vite, Lucide Icons, Custom i18n** | Responsive web app with onboarding, 3-language UI (`en`, `hi`, `kn`), instant canvas validation, 1-click benchmark demos, Grad-CAM sliders, and voice chat. |
+| **Mobile Application** | **React Native, Expo SDK 58, `expo-audio`, `expo-location`** | Cross-platform mobile app featuring native camera, GPS location, voice recording/playback, multilingual i18n, and offline-ready triage workflows. |
 | **Cloud GPU Training** | **Google Colab (NVIDIA T4 GPU), Kagglehub** | Rapid mixed-precision training pipeline executing 5 full epochs over 54,000+ images in under 10 minutes. |
 | **External Integrations** | **Open-Meteo API, Kisan Call Centre** | Real-time weather risk matrix and 1-tap toll-free farmer emergency helpline (`1800-180-1551`). |
 
@@ -249,6 +261,9 @@ Input Image
 [ 8. Organic Texture Variance ] ────▶ Rejects Flat Vector Graphics / Synthetic Cartoon Ellipses
     │
     ▼
+[ 9. OpenCLIP Semantic Gate ] ──────▶ Zero-Shot ViT-B-32 Rejects Green Fruits/Vegetables/Objects
+    │                                 (Offline Fallback: Sobel Venation + Circularity/Solidity Check)
+    ▼
 [ PASS: Authentic Plant Leaf ] ─────▶ Forward to MobileNetV3 + Grad-CAM
 ```
 
@@ -294,7 +309,21 @@ Tailors disease remedy recommendations based on field-specific context:
 ### 4. Comprehensive 38-Class Remedy Prescriptions
 * Expanded in `src/config.py` to cover all 38 PlantVillage diseases with organic solutions (Neem oil, *Bacillus subtilis*, copper sulfate), chemical fungicides (Mancozeb, Chlorothalonil), and cultural preventative practices.
 
-### 5. Farmer Support Desk & Emergency Escalation
+### 5. Dr. AgriBot — Multilingual AI Chat & Voice Assistant (`src/chatbot.py`)
+Powered by **Sarvam AI** and integrated directly into both the Web Dashboard (`ChatPage.jsx`) and Mobile App (`ChatScreen.js`), Dr. AgriBot acts as a 24/7 field agronomist:
+* **Strictly Multilingual (Native Scripts & Voice):** Supports **English (`en-IN`)**, **Hindi (`hi-IN`, Devanagari)**, and **Kannada (`kn-IN`, Kannada script)**.
+* **Diagnosis-Aware Greetings:** Automatically reads the active leaf scan (crop, disease, confidence, severity, weather outbreak risk, location, recommended remedy, and triage notes) via `POST /chat/greeting` to greet the farmer in their chosen language with immediate context.
+* **Voice-to-Voice Agronomic Consultation:** Farmers can tap the microphone button to speak in English, Hindi, or Kannada (`saaras:v3` Speech-to-Text via `POST /voice-chat`), receive an LLM response (`sarvam-105b-conversations`), and hear the answer spoken aloud (`bulbul:v3` Text-to-Speech via `POST /tts` and `/tts-audio/{audio_id}`).
+* **Automated Support Ticket Drafting & Submission:** When a farmer asks to raise a support ticket, Dr. AgriBot drafts structured fields (Crop, Disease, Severity, Urgency, Location, Notes) via `DRAFT_TICKET`, asks for edits or confirmation, and persists the final ticket to `data/tickets.json` via `SUBMIT_TICKET`.
+* **Safe Helpline Escalation:** Recommends the National Kisan Helpline (`1800-180-1551`) for critical/high-risk diagnoses, and emits `CALL_HELPLINE` to open the phone dialer **only** when the user explicitly requests to place a call (enforced by both prompt instructions and server-side intent validation).
+
+### 6. Full Multilingual UI & Farmer Onboarding (`en` / `hi` / `kn`)
+* **Live Language Switcher:** Complete UI translation dictionaries (`en.json`, `hi.json`, `kn.json`) in both Web (`I18nContext.jsx`) and Mobile (`I18nContext.js`), updating navigation, scanner prompts, triage questions, weather alerts, and support screens.
+* **Guided Onboarding & Profile Survey:** Includes Splash, Sign In / Sign Up / 1-Click Demo Login, and a Farmer Profile Questionnaire that personalizes experience across Commercial Farmer and Home Gardener workflows.
+* **Dark & Light Themes:** Persistent theme toggle across Web and Mobile interfaces.
+
+### 7. Farmer Support Desk & Persisted Ticketing
+* **Persisted Ticket Tracking:** Support tickets created via the Support form or Dr. AgriBot are stored in `data/tickets.json` and exposed via `GET /tickets` and `POST /tickets`.
 * **Kisan Emergency Helpline:** 1-tap direct dialer to the Government of India Kisan Call Centre (`1800-180-1551`).
 * **Persona Toggle:** Customizes advice for **Commercial Farmers** (yield preservation, spray schedules) or **Home Gardeners** (natural remedies, organic compost).
 * **Emergency Outbreak Banner:** Prompts immediate plant quarantine if highly virulent pathogens (e.g., Late Blight or Citrus Greening) are confirmed.
@@ -329,50 +358,59 @@ The repository includes a ready-to-run Jupyter training notebook (`train_on_cola
 ```
 plant-disease-detector/
 ├── app/
-│   ├── api.py                      # FastAPI REST backend (/predict, /validate-leaf, /predict-batch)
+│   ├── api.py                      # FastAPI REST backend (/predict, /predict-json, /chat, /voice-chat, /tts, /tickets)
 │   └── app.py                      # Streamlit interactive dashboard
+├── assets/
+│   └── architecture_diagram.svg    # System architecture diagram
 ├── checkpoints/
 │   ├── mobilenet_v3_best.pth       # Production PyTorch weights (4.48 MB, 38 classes)
 │   └── mobilenet_v3_metadata.json  # Model accuracy (99.73%), class names, and training logs
 ├── data/
 │   ├── samples/                    # Authentic PlantVillage benchmark test images
-│   └── raw/                        # Local raw dataset storage
+│   ├── tickets.json                # Persisted agricultural support tickets
+│   └── raw/                        # Local raw dataset storage (gitignored)
 ├── frontend/                       # React 18 + Vite Web Dashboard
 │   ├── src/
-│   │   ├── pages/
-│   │   │   ├── ScannerPage.jsx     # Leaf upload, camera stream, 1-click authentic demos
-│   │   │   └── ResultsPage.jsx     # Diagnostic report, Grad-CAM slider, "No Leaf Detected" UI
+│   │   ├── components/             # Navbar, TabBar, ViewfinderFrame, LogoAnimation
+│   │   ├── context/                # AppContext.jsx, I18nContext.jsx (EN/HI/KN)
+│   │   ├── i18n/                   # en.json, hi.json, kn.json translation dictionaries
+│   │   ├── pages/                  # Splash, Login, Questionnaire, Scanner, Triage, Results, Weather, Chat, Support
 │   │   ├── services/
-│   │   │   ├── api.js              # REST client + client-side canvas quality pre-validator
+│   │   │   ├── api.js              # REST client + client-side canvas pre-validator + AgriBot APIs
+│   │   │   ├── auth.js             # Local session & form validation helpers
 │   │   │   └── benchmarkSamples.js # Embedded authentic PlantVillage sample images
 │   │   └── App.jsx                 # Web application routing & state
 │   └── package.json                # Web frontend dependencies
 ├── mobile/                         # React Native / Expo 58 Mobile Application
 │   ├── src/
-│   │   ├── config/api.js           # Dynamic backend resolution & Open-Meteo client
-│   │   ├── context/AppContext.js   # Central state management
-│   │   └── screens/
-│   │       ├── DiagnoseScreen.js   # 3-slot canopy scanner, quality gate, Grad-CAM view
-│   │       ├── WeatherScreen.js    # GPS weather telemetry & risk matrix
-│   │       ├── QuestionnaireScreen.js # 5-step treatment dosage survey
-│   │       └── SupportScreen.js    # Kisan helpline (1800-180-1551) & emergency triage
-│   ├── App.js                      # 4-tab bottom navigation
+│   │   ├── components/             # MobileHeader.js
+│   │   ├── config/api.js           # Dynamic backend resolution, Open-Meteo & AgriBot APIs
+│   │   ├── context/AppContext.js   # Central state management & theme persistence
+│   │   ├── data/                   # benchmarkSamples.js
+│   │   ├── i18n/                   # I18nContext.js + en.json, hi.json, kn.json
+│   │   ├── screens/                # Splash, Login, ProfileQuestionnaire, Scanner, Triage, Results, Weather, Chat, Support
+│   │   └── theme.js                # Dark & Light theme palettes
+│   ├── App.js                      # Root stack & 4-tab bottom navigation (Scan, Weather, AgriBot, Support)
 │   └── package.json                # Mobile Expo dependencies
 ├── scripts/
 │   ├── build_benchmark_samples.py  # Generates frontend authentic benchmark dataset
 │   ├── generate_colab_nb.py        # Generates train_on_colab.ipynb notebook
 │   └── download_dataset.py         # Automated PlantVillage dataset downloader
 ├── src/
-│   ├── models/                     # MobileNetV3 architecture definitions
+│   ├── models/                     # MobileNetV3, CustomCNN, CBAMCNN architecture definitions
+│   ├── chatbot.py                  # Dr. AgriBot (Sarvam AI LLM, STT, TTS & Ticket/Helpline actions)
 │   ├── config.py                   # 38-class mappings and disease remedy database
 │   ├── dataset.py                  # PyTorch Dataset loaders and augmentation transforms
+│   ├── evaluate.py                 # Model evaluation & confusion matrix reporting
 │   ├── explainability.py           # Grad-CAM heatmap generator and diagnosis formatter
-│   ├── leaf_validator.py           # Botanical Leaf Quality Gate (OOD non-leaf rejection)
+│   ├── leaf_validator.py           # Botanical Leaf Quality Gate + OpenCLIP zero-shot verifier
 │   ├── segmentation.py             # HSV and Otsu color thresholding utilities
 │   └── train.py                    # PyTorch local training and evaluation loops
-├── tests/                          # Automated test suites
+├── tests/                          # Automated tests (API, chatbot, leaf validator, green fruit & OOD rejection)
+├── .env                            # Local environment secrets (SARVAM_API_KEY, gitignored)
+├── sarvam_test.py                  # Standalone Sarvam AI connectivity verification script
 ├── train_on_colab.ipynb            # Google Colab T4 GPU training notebook (5 epochs, <10 mins)
-├── run.py                          # Unified CLI entrypoint (api, web, mobile, train, explain)
+├── run.py                          # Unified CLI entrypoint (api, app, train, eval, explain)
 ├── requirements.txt                # Python backend dependencies
 └── README_V2.md                    # Primary technical architecture documentation
 ```
@@ -392,8 +430,8 @@ plant-disease-detector/
 
 ```bash
 # Clone the repository
-git clone https://github.com/jazz93900/leaf_disease_mobile_ui.git
-cd plant-disease-detector
+git clone https://github.com/jazz93900/plant_Final.git
+cd plant_Final
 
 # Create virtual environment
 python -m venv .venv
@@ -409,6 +447,16 @@ source .venv/bin/activate
 # Install dependencies
 python -m pip install --upgrade pip
 pip install -r requirements.txt
+```
+
+### Step 1B: Configure Sarvam AI Key (Required for Dr. AgriBot Chat & Voice)
+Create a `.env` file in the project root (automatically ignored by Git) and add your Sarvam AI subscription key:
+```env
+SARVAM_API_KEY=your_sarvam_api_key_here
+```
+Verify connectivity with:
+```bash
+python sarvam_test.py
 ```
 
 ---
@@ -454,8 +502,16 @@ npx expo start --clear
 | :--- | :--- | :--- |
 | `GET` | `/health` | Returns server health status, device (`CPU`/`CUDA`), and loaded class count (38 classes). |
 | `POST` | `/predict` | Ingests leaf image (multipart, base64, or URL), executes Botanical Quality Gate, runs MobileNetV3 inference, and returns diagnosis, remedies, and base64 Grad-CAM heatmap. |
-| `POST` | `/validate-leaf` | Analyzes image for chlorophyll, foliage ratio, skin tone, and blur before model inference. |
-| `POST` | `/predict-batch` | Accepts up to 5 canopy photos and returns ensemble diagnostic voting. |
+| `POST` | `/predict-json` | Accepts JSON `{ image_base64, include_heatmap, seg_method }` for mobile/web base64 data-URI inference. |
+| `POST` | `/validate-leaf` | Analyzes image for chlorophyll, foliage ratio, skin tone, blur, and OpenCLIP leaf-vs-fruit match before model inference. |
+| `POST` | `/predict-batch` | Accepts multiple canopy photos and returns multi-leaf consensus softmax diagnostic voting. |
+| `POST` | `/chat/greeting` | Generates a diagnosis-aware initial greeting from Dr. AgriBot in `en`, `hi`, or `kn` (with optional TTS). |
+| `POST` | `/chat` | Runs a conversational turn with Dr. AgriBot (`sarvam-105b-conversations`), handling ticket drafting/submission and explicit helpline actions. |
+| `POST` | `/voice-chat` | Transcribes uploaded audio (`saaras:v3`), runs Dr. AgriBot LLM, and optionally returns synthesized speech (`bulbul:v3`). |
+| `POST` | `/tts` | Synthesizes base64 MP3 speech via Sarvam `bulbul:v3` in English, Hindi, or Kannada. |
+| `GET` | `/tts-audio/{audio_id}` | Streams cached synthesized MP3 bytes by ID for mobile `expo-audio` playback. |
+| `GET` | `/tickets` | Lists persisted agricultural support tickets from `data/tickets.json`. |
+| `POST` | `/tickets` | Creates and persists a new agricultural support ticket to `data/tickets.json`. |
 | `GET` | `/docs` | Interactive Swagger UI for live endpoint testing. |
 
 ### Sample Inference Response: Authentic Leaf (`POST /predict`)
@@ -514,7 +570,9 @@ npx expo start --clear
 ### ✅ Completed in v2.0
 - [x] **38-Class PlantVillage Expansion:** Expanded taxonomy from 15 to all 38 classes across 14 crops.
 - [x] **State-of-the-Art Accuracy:** Reached **99.73% validation accuracy** and 0.0087 validation loss.
-- [x] **Botanical Leaf Quality Gate:** Built `src/leaf_validator.py` with chlorophyll, foliage, skin tone, and blur filters to prevent non-leaf false positives.
+- [x] **Botanical Leaf & OpenCLIP Quality Gate:** Built `src/leaf_validator.py` with chlorophyll, foliage, skin tone, blur, and zero-shot **OpenCLIP (`ViT-B-32`)** leaf-vs-fruit/object filtering to prevent non-leaf false positives.
+- [x] **Dr. AgriBot Multilingual Chat & Voice Assistant:** Integrated **Sarvam AI** (`sarvam-105b-conversations`, `saaras:v3` STT, `bulbul:v3` TTS) supporting **English**, **Hindi**, and **Kannada** with scan-grounded advice, ticket drafting/submission, and explicit helpline dialing.
+- [x] **Multilingual UI & Onboarding:** Added full `en` / `hi` / `kn` UI localization, Dark/Light themes, Login/Profile Questionnaire, and persisted support tickets across Web and Mobile.
 - [x] **Lightweight Architecture:** Migrated to MobileNetV3-Small (4.48 MB checkpoint, <12ms CPU latency).
 - [x] **Google Colab GPU Pipeline:** Provided `train_on_colab.ipynb` for 10-minute automated cloud retraining.
 - [x] **Authentic Benchmark Demos:** Replaced synthetic graphics with real field test leaf photographs.
@@ -523,8 +581,8 @@ npx expo start --clear
 ### 🚀 Future Roadmap
 1. **Client-Side INT8 TFLite & ONNX Runtime:**
    * Quantize `mobilenet_v3_best.pth` to an INT8 `.tflite` model ($< 2.5$ MB) to execute completely client-side in the mobile app via `react-native-fast-tflite` for 100% offline field diagnostics.
-2. **Multilingual Audio Diagnosis:**
-   * Integrate Speech-to-Text and Text-to-Speech in regional languages (Hindi, Marathi, Telugu, Tamil, Kannada, Punjabi) to make diagnoses accessible to non-literate farmers.
+2. **Expanded Regional Language Coverage:**
+   * Extend UI and Dr. AgriBot voice coverage from English, Hindi, and Kannada to additional regional Indian languages (Marathi, Telugu, Tamil, Punjabi).
 3. **Autonomous Drone (UAV) Field Surveillance:**
    * Stream 4K video feeds from agricultural drones directly into `/predict-batch` to generate canopy disease density heatmaps across entire farm acreage.
 4. **Direct Agrochemical Cooperative Supply Chain:**
