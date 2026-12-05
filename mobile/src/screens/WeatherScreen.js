@@ -1,14 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   StyleSheet,
   Text,
   View,
   ScrollView,
   TouchableOpacity,
-  ActivityIndicator,
-  Alert,
   TextInput,
-  Platform,
+  ActivityIndicator,
 } from 'react-native';
 import * as Location from 'expo-location';
 import {
@@ -19,575 +17,257 @@ import {
   CloudRain,
   MapPin,
   RefreshCw,
+  Search,
   AlertTriangle,
   ShieldCheck,
-  Compass,
-  ArrowRight,
-  Info,
 } from 'lucide-react-native';
 import { useApp } from '../context/AppContext';
-import { fetchAgroWeather, calculateAgroWeatherRisk } from '../config/api';
+import { useTranslation } from '../i18n/I18nContext';
+import MobileHeader from '../components/MobileHeader';
 
-export default function WeatherScreen({ navigation }) {
-  const {
-    currentLocation,
-    setCurrentLocation,
-    weatherData,
-    weatherRisk,
-    updateWeather,
-    latestDiagnosis,
-  } = useApp();
+const POPULAR_CITIES = [
+  { name: 'Pune, Maharashtra', lat: 18.5204, lon: 73.8567 },
+  { name: 'Bengaluru, Karnataka', lat: 12.9716, lon: 77.5946 },
+  { name: 'New Delhi, Delhi', lat: 28.6139, lon: 77.2090 },
+  { name: 'Nashik, Maharashtra', lat: 19.9975, lon: 73.7898 },
+  { name: 'Mysuru, Karnataka', lat: 12.2958, lon: 76.6394 },
+  { name: 'Hyderabad, Telangana', lat: 17.3850, lon: 78.4867 },
+];
 
-  const [loading, setLoading] = useState(false);
-  const [permissionDenied, setPermissionDenied] = useState(false);
-  const [manualCity, setManualCity] = useState('');
+export default function WeatherScreen() {
+  const { weatherData, weatherRisk, weatherLoading, locationLabel, loadWeather, theme } = useApp();
+  const { t } = useTranslation();
 
-  // Request location permission and fetch weather on mount
-  useEffect(() => {
-    requestLocationAndFetchWeather();
-  }, []);
+  const [cityInput, setCityInput] = useState('');
+  const [gpsError, setGpsError] = useState('');
 
-  const requestLocationAndFetchWeather = async () => {
-    setLoading(true);
-    setPermissionDenied(false);
-
+  const handleGps = async () => {
+    setGpsError('');
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        setPermissionDenied(true);
-        // Default fallback: Pune / Central Agricultural Region
-        await fetchWeatherData(18.5204, 73.8567, 'Pune District, Maharashtra (Default)');
+        setGpsError('Location permission denied. Using Pune agricultural baseline.');
+        await loadWeather(18.5204, 73.8567, 'Pune, Maharashtra (Default)');
         return;
       }
-
-      const location = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-      const { latitude, longitude } = location.coords;
-
-      let locationLabel = `${latitude.toFixed(2)}°N, ${longitude.toFixed(2)}°E`;
+      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const { latitude, longitude } = pos.coords;
+      let label = `${latitude.toFixed(2)}°N, ${longitude.toFixed(2)}°E (GPS)`;
       try {
-        const reverse = await Location.reverseGeocodeAsync({ latitude, longitude });
-        if (reverse && reverse.length > 0) {
-          const r = reverse[0];
-          locationLabel = [r.district || r.city || r.subregion, r.region, r.country]
-            .filter(Boolean)
-            .join(', ');
+        const rev = await Location.reverseGeocodeAsync({ latitude, longitude });
+        if (rev?.[0]) {
+          label = [rev[0].city || rev[0].district, rev[0].region].filter(Boolean).join(', ') || label;
         }
       } catch {
-        // Fallback to coordinates
+        // fallback to coords
       }
-
-      await fetchWeatherData(latitude, longitude, locationLabel);
-    } catch (err) {
-      Alert.alert(
-        'Location Access Notice',
-        'Could not fetch GPS coordinates. Using standard agricultural microclimate defaults.'
-      );
-      await fetchWeatherData(18.5204, 73.8567, 'Central Agricultural Zone');
-    } finally {
-      setLoading(false);
+      await loadWeather(latitude, longitude, label);
+    } catch {
+      setGpsError('Could not fetch GPS coordinates. Showing regional weather.');
     }
   };
 
-  const fetchWeatherData = async (lat, lon, label) => {
-    setCurrentLocation({ latitude: lat, longitude: lon, label });
-    const weather = await fetchAgroWeather(lat, lon);
-    updateWeather(weather, latestDiagnosis?.condition);
-  };
-
-  const handleManualSearch = async () => {
-    if (!manualCity.trim()) return;
-    setLoading(true);
-    try {
-      const geocode = await Location.geocodeAsync(manualCity.trim());
-      if (geocode && geocode.length > 0) {
-        const { latitude, longitude } = geocode[0];
-        await fetchWeatherData(latitude, longitude, manualCity.trim());
-        setManualCity('');
-      } else {
-        Alert.alert('Location Not Found', 'Could not locate that city. Please try another.');
-      }
-    } catch (err) {
-      Alert.alert('Search Error', err.message || 'Failed to search city.');
-    } finally {
-      setLoading(false);
+  const handleCitySearch = () => {
+    if (!cityInput.trim()) return;
+    const q = cityInput.trim().toLowerCase();
+    const match = POPULAR_CITIES.find((c) => c.name.toLowerCase().includes(q));
+    if (match) {
+      loadWeather(match.lat, match.lon, match.name);
+    } else {
+      loadWeather(18.5204, 73.8567, `${cityInput.trim()} (Regional Forecast)`);
     }
+    setCityInput('');
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.titleRow}>
-          <Text style={styles.headerIcon}>🌦️</Text>
-          <View>
-            <Text style={styles.title}>Agro-Weather Telemetry</Text>
-            <Text style={styles.subtitle}>Microclimate Disease Outbreak Risk</Text>
+    <View style={[styles.root, { backgroundColor: theme.bgApp }]}>
+      <MobileHeader />
+      <ScrollView contentContainerStyle={styles.container}>
+        <View style={styles.headerRow}>
+          <View style={[styles.iconBadge, { backgroundColor: theme.bgSoftGreen }]}>
+            <CloudSun size={24} color={theme.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.title, { color: theme.textMain }]}>{t('weather.title')}</Text>
+            <Text style={[styles.subtitle, { color: theme.textMuted }]}>{t('weather.subtitle')}</Text>
+          </View>
+        </View>
+
+        {/* Search + GPS */}
+        <View style={styles.searchRow}>
+          <View style={[styles.searchBox, { backgroundColor: theme.bgCard, borderColor: theme.borderCard }]}>
+            <Search size={16} color={theme.textMuted} />
+            <TextInput
+              style={[styles.searchInput, { color: theme.textMain }]}
+              placeholder={t('weather.searchPlaceholder')}
+              placeholderTextColor={theme.textMuted}
+              value={cityInput}
+              onChangeText={setCityInput}
+              onSubmitEditing={handleCitySearch}
+            />
+            <TouchableOpacity style={[styles.searchBtn, { backgroundColor: theme.primary }]} onPress={handleCitySearch}>
+              <Text style={{ color: '#ffffff', fontSize: 12, fontWeight: '700' }}>{t('weather.searchBtn')}</Text>
+            </TouchableOpacity>
           </View>
         </View>
 
         <TouchableOpacity
-          style={styles.refreshBtn}
-          onPress={requestLocationAndFetchWeather}
-          disabled={loading}
+          style={[styles.gpsBtn, { backgroundColor: theme.bgSoftGreen, borderColor: theme.borderGreen }]}
+          onPress={handleGps}
         >
-          {loading ? (
-            <ActivityIndicator size="small" color="#047857" />
-          ) : (
-            <RefreshCw size={18} color="#047857" />
-          )}
+          <MapPin size={16} color={theme.primary} />
+          <Text style={[styles.gpsText, { color: theme.primaryDark }]}>{t('weather.useGps')}</Text>
         </TouchableOpacity>
-      </View>
 
-      {/* Location Banner */}
-      <View style={styles.locationBanner}>
-        <MapPin size={18} color="#059669" />
-        <View style={{ flex: 1 }}>
-          <Text style={styles.locationTitle}>Diagnosing Field Location:</Text>
-          <Text style={styles.locationName}>
-            {currentLocation?.label || 'Detecting GPS coordinates...'}
-          </Text>
-        </View>
-      </View>
-
-      {/* Permission Fallback / Manual Override */}
-      {permissionDenied && (
-        <View style={styles.manualCard}>
-          <View style={styles.manualHeader}>
-            <Compass size={16} color="#d97706" />
-            <Text style={styles.manualTitle}>GPS Permission Denied</Text>
-          </View>
-          <Text style={styles.manualSub}>
-            Enter your city or district manually to fetch microclimate weather:
-          </Text>
-          <View style={styles.manualInputRow}>
-            <TextInput
-              style={styles.cityInput}
-              placeholder="e.g. Nashik, Fresno, Valencia..."
-              value={manualCity}
-              onChangeText={setManualCity}
-            />
-            <TouchableOpacity style={styles.searchBtn} onPress={handleManualSearch}>
-              <Text style={styles.searchBtnText}>Search</Text>
+        {/* Quick Cities */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.citiesRow}>
+          {POPULAR_CITIES.map((c) => (
+            <TouchableOpacity
+              key={c.name}
+              style={[styles.cityChip, { backgroundColor: theme.bgCard, borderColor: theme.borderCard }]}
+              onPress={() => loadWeather(c.lat, c.lon, c.name)}
+            >
+              <Text style={[styles.cityChipText, { color: theme.textSub }]}>{c.name.split(',')[0]}</Text>
             </TouchableOpacity>
+          ))}
+        </ScrollView>
+
+        {Boolean(gpsError) && (
+          <View style={[styles.noticeBox, { backgroundColor: theme.warningBg, borderColor: theme.warningBorder }]}>
+            <AlertTriangle size={15} color={theme.warning} />
+            <Text style={{ color: theme.warning, fontSize: 12, flex: 1 }}>{gpsError}</Text>
           </View>
-        </View>
-      )}
+        )}
 
-      {/* Primary Weather Widget */}
-      {weatherData && (
-        <View style={styles.weatherCard}>
-          <View style={styles.weatherTopRow}>
-            <View>
-              <Text style={styles.tempLarge}>{weatherData.temperature}°C</Text>
-              <Text style={styles.weatherCondition}>
-                {weatherData.icon} {weatherData.condition}
-              </Text>
-            </View>
-            <View style={styles.timeBadge}>
-              <Text style={styles.timeText}>Updated: {weatherData.timestamp}</Text>
-            </View>
-          </View>
-
-          {/* Grid Metrics */}
-          <View style={styles.metricsGrid}>
-            <View style={styles.metricTile}>
-              <Droplets size={20} color="#0284c7" />
-              <Text style={styles.metricTileVal}>{weatherData.humidity}%</Text>
-              <Text style={styles.metricTileLabel}>Relative Humidity</Text>
-            </View>
-
-            <View style={styles.metricTile}>
-              <CloudRain size={20} color="#6366f1" />
-              <Text style={styles.metricTileVal}>{weatherData.precipitation} mm</Text>
-              <Text style={styles.metricTileLabel}>Precipitation</Text>
-            </View>
-
-            <View style={styles.metricTile}>
-              <Wind size={20} color="#059669" />
-              <Text style={styles.metricTileVal}>{weatherData.windSpeed} km/h</Text>
-              <Text style={styles.metricTileLabel}>Wind Speed</Text>
-            </View>
-
-            <View style={styles.metricTile}>
-              <Thermometer size={20} color="#f97316" />
-              <Text style={styles.metricTileVal}>
-                {weatherData.temperature >= 28 ? 'Warm' : weatherData.temperature >= 18 ? 'Mild' : 'Cool'}
-              </Text>
-              <Text style={styles.metricTileLabel}>Thermal Band</Text>
-            </View>
-          </View>
-        </View>
-      )}
-
-      {/* Disease Outbreak Risk Card */}
-      {weatherRisk && (
-        <View style={[styles.riskCard, { borderColor: weatherRisk.color }]}>
-          <View style={styles.riskHeader}>
-            <AlertTriangle size={22} color={weatherRisk.color} />
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.riskBadge, { color: weatherRisk.color }]}>
-                {weatherRisk.level.toUpperCase()}
-              </Text>
-              <Text style={styles.riskTitle}>{weatherRisk.title}</Text>
-            </View>
-          </View>
-          <Text style={styles.riskDescription}>{weatherRisk.description}</Text>
-
-          {latestDiagnosis && (
-            <View style={styles.correlatedDiagnosisBox}>
-              <Text style={styles.correlatedTitle}>
-                Correlated with Scanned Disease:
-              </Text>
-              <Text style={styles.correlatedCondition}>
-                {latestDiagnosis.plant} — {latestDiagnosis.condition}
-              </Text>
-              <Text style={styles.correlatedNote}>
-                {latestDiagnosis.condition.toLowerCase().includes('late blight') && weatherData?.humidity >= 75
-                  ? 'CRITICAL CORRELATION: Current high humidity matches the exact pathogen incubation profile for Late Blight. Spores travel up to 5 km in humid winds.'
-                  : latestDiagnosis.is_healthy
-                  ? 'Plant is healthy, but maintain preventive scouting given current environmental moisture.'
-                  : 'Maintain scheduled foliar protection and prevent stagnant standing water on foliage.'}
-              </Text>
-            </View>
+        {/* Active Location Bar */}
+        <View style={[styles.locBar, { backgroundColor: theme.bgCard, borderColor: theme.borderCard }]}>
+          <MapPin size={15} color={theme.primary} />
+          <Text style={[styles.locText, { color: theme.textMain }]}>{locationLabel}</Text>
+          {weatherLoading ? (
+            <ActivityIndicator size="small" color={theme.primary} />
+          ) : (
+            <TouchableOpacity onPress={handleGps}>
+              <RefreshCw size={15} color={theme.primary} />
+            </TouchableOpacity>
           )}
         </View>
-      )}
 
-      {/* Agricultural Preventive Protocols */}
-      <View style={styles.protocolsCard}>
-        <View style={styles.protocolsHeader}>
-          <ShieldCheck size={18} color="#059669" />
-          <Text style={styles.protocolsTitle}>Foliar Microclimate Guidelines</Text>
-        </View>
-
-        <View style={styles.protocolItem}>
-          <Text style={styles.protocolNumber}>1</Text>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.protocolName}>Irrigation Timing</Text>
-            <Text style={styles.protocolDesc}>
-              Water crops early in the morning so foliage dries quickly under sunlight. Never irrigate after dusk when humidity is high.
-            </Text>
+        {/* Metrics Grid */}
+        {weatherData && (
+          <View style={styles.metricsGrid}>
+            <View style={[styles.metricCard, { backgroundColor: theme.bgCard, borderColor: theme.borderCard }]}>
+              <Thermometer size={20} color="#ef4444" />
+              <Text style={[styles.metricVal, { color: theme.textMain }]}>{weatherData.temperature}°C</Text>
+              <Text style={[styles.metricLabel, { color: theme.textMuted }]}>{t('weather.temp')}</Text>
+            </View>
+            <View style={[styles.metricCard, { backgroundColor: theme.bgCard, borderColor: theme.borderCard }]}>
+              <Droplets size={20} color="#3b82f6" />
+              <Text style={[styles.metricVal, { color: theme.textMain }]}>{weatherData.humidity}%</Text>
+              <Text style={[styles.metricLabel, { color: theme.textMuted }]}>{t('weather.humidity')}</Text>
+            </View>
+            <View style={[styles.metricCard, { backgroundColor: theme.bgCard, borderColor: theme.borderCard }]}>
+              <CloudRain size={20} color="#06b6d4" />
+              <Text style={[styles.metricVal, { color: theme.textMain }]}>{weatherData.precipitation} mm</Text>
+              <Text style={[styles.metricLabel, { color: theme.textMuted }]}>{t('weather.rain')}</Text>
+            </View>
+            <View style={[styles.metricCard, { backgroundColor: theme.bgCard, borderColor: theme.borderCard }]}>
+              <Wind size={20} color={theme.primary} />
+              <Text style={[styles.metricVal, { color: theme.textMain }]}>{weatherData.windSpeed} km/h</Text>
+              <Text style={[styles.metricLabel, { color: theme.textMuted }]}>{t('weather.wind')}</Text>
+            </View>
           </View>
-        </View>
+        )}
 
-        <View style={styles.protocolItem}>
-          <Text style={styles.protocolNumber}>2</Text>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.protocolName}>Canopy Spacing & Pruning</Text>
-            <Text style={styles.protocolDesc}>
-              Maintain 45–60 cm between rows to allow breeze penetration, lowering relative humidity around leaf undersides.
-            </Text>
+        {/* Spore Outbreak Risk */}
+        {weatherRisk && (
+          <View
+            style={[
+              styles.riskCard,
+              { backgroundColor: theme.bgCard, borderColor: weatherRisk.color },
+            ]}
+          >
+            <View style={styles.riskTop}>
+              {weatherRisk.level === 'HIGH' ? (
+                <AlertTriangle size={20} color={weatherRisk.color} />
+              ) : (
+                <ShieldCheck size={20} color={weatherRisk.color} />
+              )}
+              <Text style={[styles.riskTitle, { color: weatherRisk.color }]}>
+                {weatherRisk.label}
+              </Text>
+            </View>
+            <Text style={[styles.riskDesc, { color: theme.textMain }]}>{weatherRisk.warning}</Text>
+            <View style={[styles.directiveBox, { backgroundColor: theme.bgInput }]}>
+              <Text style={[styles.directiveText, { color: theme.textSub }]}>
+                💡 {weatherRisk.actionDirective}
+              </Text>
+            </View>
           </View>
-        </View>
-
-        <View style={styles.protocolItem}>
-          <Text style={styles.protocolNumber}>3</Text>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.protocolName}>Fungicide Spray Window</Text>
-            <Text style={styles.protocolDesc}>
-              Do not spray fungicides when rain is expected within 3 hours or wind speeds exceed 15 km/h to prevent wash-off and spray drift.
-            </Text>
-          </View>
-        </View>
-      </View>
-
-      {/* Action Button: Return to Scanner or Support */}
-      <TouchableOpacity
-        style={styles.actionBtn}
-        onPress={() => navigation.navigate('Diagnose')}
-      >
-        <Text style={styles.actionBtnText}>Back to 3-Leaf Scanner</Text>
-        <ArrowRight size={18} color="#ffffff" />
-      </TouchableOpacity>
-    </ScrollView>
+        )}
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  root: { flex: 1 },
+  container: { padding: 16, paddingBottom: 36, gap: 12 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  iconBadge: { width: 46, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  title: { fontSize: 19, fontWeight: '800' },
+  subtitle: { fontSize: 12, marginTop: 2 },
+  searchRow: { flexDirection: 'row' },
+  searchBox: {
     flex: 1,
-    backgroundColor: '#f8fafc',
-  },
-  content: {
-    padding: 16,
-    paddingBottom: 40,
-  },
-  header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 14,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  headerIcon: {
-    fontSize: 28,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#064e3b',
-  },
-  subtitle: {
-    fontSize: 12,
-    color: '#059669',
-    fontWeight: '500',
-  },
-  refreshBtn: {
-    padding: 8,
-    borderRadius: 8,
-    backgroundColor: '#e6f4ea',
-  },
-  locationBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#ffffff',
+    borderWidth: 1,
     borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    gap: 10,
-    marginBottom: 14,
-  },
-  locationTitle: {
-    fontSize: 11,
-    color: '#64748b',
-    fontWeight: '600',
-  },
-  locationName: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#0f172a',
-  },
-  manualCard: {
-    backgroundColor: '#fffbeb',
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#fde68a',
-    marginBottom: 14,
-  },
-  manualHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 4,
-  },
-  manualTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#b45309',
-  },
-  manualSub: {
-    fontSize: 11,
-    color: '#92400e',
-    marginBottom: 8,
-  },
-  manualInputRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  cityInput: {
-    flex: 1,
-    backgroundColor: '#ffffff',
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    fontSize: 13,
-  },
-  searchBtn: {
-    backgroundColor: '#d97706',
-    paddingHorizontal: 14,
-    borderRadius: 8,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  searchBtnText: {
-    color: '#ffffff',
-    fontWeight: '700',
-    fontSize: 12,
-  },
-  weatherCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    elevation: 2,
-  },
-  weatherTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 16,
-  },
-  tempLarge: {
-    fontSize: 38,
-    fontWeight: '900',
-    color: '#0f172a',
-  },
-  weatherCondition: {
-    fontSize: 14,
-    color: '#475569',
-    fontWeight: '600',
-    marginTop: 2,
-  },
-  timeBadge: {
-    backgroundColor: '#f1f5f9',
-    paddingHorizontal: 8,
+    paddingLeft: 10,
+    paddingRight: 5,
     paddingVertical: 4,
-    borderRadius: 12,
-  },
-  timeText: {
-    fontSize: 11,
-    color: '#64748b',
-    fontWeight: '500',
-  },
-  metricsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  metricTile: {
-    flex: 1,
-    minWidth: '45%',
-    backgroundColor: '#f8fafc',
-    borderRadius: 10,
-    padding: 12,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#f1f5f9',
-  },
-  metricTileVal: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#0f172a',
-    marginTop: 4,
-  },
-  metricTileLabel: {
-    fontSize: 11,
-    color: '#64748b',
-    fontWeight: '500',
-  },
-  riskCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 14,
-    padding: 16,
-    borderWidth: 2,
-    marginBottom: 16,
-  },
-  riskHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginBottom: 8,
-  },
-  riskBadge: {
-    fontSize: 11,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  riskTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#0f172a',
-  },
-  riskDescription: {
-    fontSize: 12,
-    color: '#475569',
-    lineHeight: 18,
-    marginBottom: 10,
-  },
-  correlatedDiagnosisBox: {
-    backgroundColor: '#fef2f2',
-    borderRadius: 8,
-    padding: 10,
-    borderLeftWidth: 4,
-    borderLeftColor: '#dc2626',
-    marginTop: 6,
-  },
-  correlatedTitle: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#991b1b',
-  },
-  correlatedCondition: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#7f1d1d',
-    marginVertical: 2,
-  },
-  correlatedNote: {
-    fontSize: 11,
-    color: '#991b1b',
-    lineHeight: 16,
-  },
-  protocolsCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 14,
-    padding: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-  },
-  protocolsHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 8,
-    marginBottom: 12,
   },
-  protocolsTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#064e3b',
-  },
-  protocolItem: {
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 12,
-  },
-  protocolNumber: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: '#059669',
-    color: '#ffffff',
-    textAlign: 'center',
-    lineHeight: 22,
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  protocolName: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#1e293b',
-    marginBottom: 2,
-  },
-  protocolDesc: {
-    fontSize: 11,
-    color: '#64748b',
-    lineHeight: 16,
-  },
-  actionBtn: {
+  searchInput: { flex: 1, fontSize: 13, paddingVertical: 6 },
+  searchBtn: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 9 },
+  gpsBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#059669',
-    paddingVertical: 14,
-    borderRadius: 12,
     gap: 8,
+    paddingVertical: 11,
+    borderRadius: 12,
+    borderWidth: 1,
   },
-  actionBtnText: {
-    color: '#ffffff',
-    fontSize: 14,
-    fontWeight: '700',
+  gpsText: { fontSize: 13, fontWeight: '700' },
+  citiesRow: { gap: 8 },
+  cityChip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, borderWidth: 1 },
+  cityChipText: { fontSize: 12, fontWeight: '600' },
+  noticeBox: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderRadius: 10, borderWidth: 1 },
+  locBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
   },
+  locText: { flex: 1, fontSize: 13, fontWeight: '700' },
+  metricsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  metricCard: {
+    width: '48%',
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    gap: 4,
+  },
+  metricVal: { fontSize: 21, fontWeight: '900', marginTop: 4 },
+  metricLabel: { fontSize: 12, fontWeight: '600' },
+  riskCard: { borderRadius: 16, padding: 15, borderWidth: 1.5, gap: 8 },
+  riskTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  riskTitle: { fontSize: 16, fontWeight: '800' },
+  riskDesc: { fontSize: 13, lineHeight: 19 },
+  directiveBox: { padding: 10, borderRadius: 10 },
+  directiveText: { fontSize: 12, lineHeight: 18, fontWeight: '600' },
 });

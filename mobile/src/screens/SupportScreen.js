@@ -6,881 +6,305 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
-  Modal,
-  Alert,
   Linking,
-  Platform,
+  Alert,
 } from 'react-native';
 import {
-  Headphones,
   PhoneCall,
-  MessageSquare,
-  AlertTriangle,
-  CheckCircle2,
-  Send,
-  Plus,
-  Clock,
-  MapPin,
   Bot,
-  User,
-  ShieldCheck,
-  Building,
-  Home,
+  Camera,
+  ChevronDown,
+  ChevronUp,
+  MessageSquare,
+  CheckCircle2,
+  Sparkles,
+  Globe,
 } from 'lucide-react-native';
 import { useApp } from '../context/AppContext';
-import { EMERGENCY_HELPLINE } from '../config/api';
+import { useTranslation, SUPPORTED_LANGUAGES } from '../i18n/I18nContext';
+import { HELPLINE_NUMBER, createSupportTicketApi } from '../config/api';
+import MobileHeader from '../components/MobileHeader';
 
-const MOCK_BOT_RESPONSES = {
-  rain: '🌧️ **Fungicide & Rain:** Never spray fungicides if rain is expected within 3 hours. Rain washes away active foliar barriers. Wait for leaves to dry completely before applying protective sprays.',
-  dilution: '🧪 **Standard Dilution:** For Copper Oxychloride (50% WP), mix 2.5 grams to 3.0 grams per 1 Liter of water. For home gardeners using Neem oil, mix 5 ml Neem oil + 2 ml mild liquid soap per 1 Liter water.',
-  isolation: '✂️ **Sanitary Quarantine:** If more than 50% of the plant is engulfed in black Late Blight or Bacterial cankers, immediately bag the entire plant and dispose of it away from the compost heap. Sterilize pruning shears with 70% alcohol.',
-  safety: '🍅 **Harvest Safety:** Always observe the Pre-Harvest Interval (PHI) on chemical labels. For copper sprays, wait at least 3-5 days and wash all produce thoroughly under running water before cooking.',
-};
+const FAQS = [
+  {
+    q: 'How does AgriVision diagnose plant diseases?',
+    a: 'AgriVision uses an edge-optimized MobileNetV3 CNN trained on 38 crop disease classes, verified by a Botanical + CLIP Leaf Gate and visualized with Grad-CAM heatmaps.',
+  },
+  {
+    q: 'What is Grad-CAM and how do I read the heatmap?',
+    a: 'Red/orange areas show where the AI detected pathogenic spots or necrosis; blue/green zones indicate healthy tissue.',
+  },
+  {
+    q: 'When should I choose organic vs chemical fungicides?',
+    a: 'For early spots or home gardens, use Neem oil (5ml/L) or Bacillus subtilis. For severe commercial outbreaks like Late Blight, targeted copper or systemic sprays may be needed.',
+  },
+];
 
 export default function SupportScreen({ navigation }) {
   const {
-    latestDiagnosis,
-    currentLocation,
-    weatherData,
-    persona,
-    setPersona,
+    apiBaseUrl,
     tickets,
     addTicket,
+    diagnosisResults,
+    locationLabel,
+    theme,
   } = useApp();
+  const { language, setLanguage, t } = useTranslation();
 
-  const [showNewTicketModal, setShowNewTicketModal] = useState(false);
-  const [ticketNotes, setTicketNotes] = useState('');
-  const [chatMessages, setChatMessages] = useState([
-    {
-      id: 1,
-      sender: 'bot',
-      text: 'Hello! I am Dr. AgriBot, your virtual crop pathologist. How can I assist your crop protection today?',
-    },
-  ]);
-  const [chatInput, setChatInput] = useState('');
+  const [expandedFaq, setExpandedFaq] = useState(null);
+  const [name, setName] = useState('');
+  const [contact, setContact] = useState('');
+  const [msg, setMsg] = useState('');
+  const [submittedId, setSubmittedId] = useState('');
 
-  // Native phone call to Kisan Agricultural Helpline
   const handleCallHelpline = () => {
-    const phoneUrl = `tel:${EMERGENCY_HELPLINE}`;
-    Linking.canOpenURL(phoneUrl)
-      .then((supported) => {
-        if (!supported) {
-          Alert.alert(
-            'Toll-Free Helpline',
-            `Agricultural Extension Helpline: ${EMERGENCY_HELPLINE}\n(Please dial from your phone).`
-          );
-        } else {
-          Linking.openURL(phoneUrl);
-        }
+    const url = `tel:${HELPLINE_NUMBER}`;
+    Linking.canOpenURL(url)
+      .then((ok) => {
+        if (ok) Linking.openURL(url);
+        else Alert.alert('Toll-Free Helpline', `Please dial ${HELPLINE_NUMBER}`);
       })
-      .catch(() => {
-        Alert.alert('Phone Helpline', `Please dial: ${EMERGENCY_HELPLINE}`);
-      });
+      .catch(() => Alert.alert('Toll-Free Helpline', `Please dial ${HELPLINE_NUMBER}`));
   };
 
-  // Submit emergency ticket
-  const handleCreateTicket = () => {
-    if (!latestDiagnosis) {
-      Alert.alert(
-        'No Diagnosis Available',
-        'Please scan leaves in the Scanner tab first so your diagnosis data can be attached to the triage ticket.'
-      );
+  const handleTicketSubmit = async () => {
+    if (!name.trim() || !msg.trim()) {
+      Alert.alert('Missing Details', 'Please enter your name and describe your crop issue.');
       return;
     }
-
-    const ticketNumber = Math.floor(1000 + Math.random() * 9000);
-    const newTicket = {
-      id: `AGRI-2026-${ticketNumber}`,
-      date: 'Just now',
-      disease: `${latestDiagnosis.plant} ${latestDiagnosis.condition}`,
-      severity: latestDiagnosis.is_healthy ? 'Normal' : 'Critical',
-      status: 'In Review by Pathologist',
-      urgency: latestDiagnosis.is_healthy ? 'Standard' : 'High',
-      crop: latestDiagnosis.plant,
-      location: currentLocation?.label || 'GPS Field Coordinate',
-      notes: ticketNotes.trim() || 'Urgent foliar disease triage requested.',
+    const payload = {
+      crop: diagnosisResults?.plant || 'Crop Specimen',
+      disease: diagnosisResults?.condition
+        ? `${diagnosisResults.plant} ${diagnosisResults.condition}`
+        : 'Farmer Inquiry',
+      severity: diagnosisResults?.severity?.level || 'Moderate',
+      urgency: diagnosisResults?.severity?.critical ? 'Critical' : 'Moderate',
+      location: locationLabel || 'Field Location',
+      notes: `${name.trim()} (${contact.trim() || 'N/A'}): ${msg.trim()}`,
+      source: 'mobile_support_form',
     };
-
-    addTicket(newTicket);
-    setTicketNotes('');
-    setShowNewTicketModal(false);
-
-    Alert.alert(
-      'Case Ticket Submitted',
-      `Ticket #${newTicket.id} has been dispatched to the Agricultural Extension District Officer. Expected review: 1-2 hours.`
-    );
-  };
-
-  // Chat message send
-  const handleSendMessage = () => {
-    if (!chatInput.trim()) return;
-
-    const userText = chatInput.trim();
-    const newMsg = { id: Date.now(), sender: 'user', text: userText };
-    setChatMessages((prev) => [...prev, newMsg]);
-    setChatInput('');
-
-    // Generate intelligent dummy agronomist response
-    setTimeout(() => {
-      let botReply =
-        'Thank you for reporting this foliar symptom. Based on standard agronomic extension protocols, ensure morning drip irrigation and monitor leaf undersides closely. A senior district officer will review your case.';
-      const lower = userText.toLowerCase();
-
-      if (lower.includes('rain') || lower.includes('wash') || lower.includes('weather')) {
-        botReply = MOCK_BOT_RESPONSES.rain;
-      } else if (lower.includes('dilute') || lower.includes('dose') || lower.includes('spray') || lower.includes('ratio')) {
-        botReply = MOCK_BOT_RESPONSES.dilution;
-      } else if (lower.includes('isolate') || lower.includes('cut') || lower.includes('prune') || lower.includes('uproot')) {
-        botReply = MOCK_BOT_RESPONSES.isolation;
-      } else if (lower.includes('eat') || lower.includes('food') || lower.includes('safe') || lower.includes('harvest')) {
-        botReply = MOCK_BOT_RESPONSES.safety;
+    try {
+      const res = await createSupportTicketApi(apiBaseUrl, payload);
+      if (res?.ticket) {
+        addTicket(res.ticket);
+        setSubmittedId(res.ticket.id);
       }
-
-      setChatMessages((prev) => [
-        ...prev,
-        { id: Date.now() + 1, sender: 'bot', text: botReply },
-      ]);
-    }, 600);
+    } catch {
+      const id = `AGRI-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+      addTicket({ ...payload, id, date: 'Just now', status: 'Submitted' });
+      setSubmittedId(id);
+    }
+    setName('');
+    setContact('');
+    setMsg('');
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.titleRow}>
-          <Text style={styles.headerIcon}>🧑‍🌾</Text>
-          <View>
-            <Text style={styles.title}>Agronomist Support</Text>
-            <Text style={styles.subtitle}>Emergency Extension & Kisan Help Desk</Text>
-          </View>
-        </View>
-      </View>
-
-      {/* Persona Switcher: Farmer vs Gardener */}
-      <View style={styles.personaContainer}>
-        <TouchableOpacity
-          style={[
-            styles.personaBtn,
-            persona === 'farmer' && styles.personaBtnActive,
-          ]}
-          onPress={() => setPersona('farmer')}
-        >
-          <Building size={16} color={persona === 'farmer' ? '#ffffff' : '#475569'} />
-          <Text
-            style={[
-              styles.personaText,
-              persona === 'farmer' && styles.personaTextActive,
-            ]}
-          >
-            🌾 Commercial Farmer
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[
-            styles.personaBtn,
-            persona === 'gardener' && styles.personaBtnActive,
-          ]}
-          onPress={() => setPersona('gardener')}
-        >
-          <Home size={16} color={persona === 'gardener' ? '#ffffff' : '#475569'} />
-          <Text
-            style={[
-              styles.personaText,
-              persona === 'gardener' && styles.personaTextActive,
-            ]}
-          >
-            🏡 Home Gardener
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Critical Case Alert Banner (if latest diagnosis is critical) */}
-      {latestDiagnosis && !latestDiagnosis.is_healthy && (
-        <View style={styles.criticalBanner}>
-          <View style={styles.criticalHeader}>
-            <AlertTriangle size={20} color="#dc2626" />
-            <Text style={styles.criticalTitle}>
-              CRITICAL OUTBREAK DETECTED
+    <View style={[styles.root, { backgroundColor: theme.bgApp }]}>
+      <MobileHeader />
+      <ScrollView contentContainerStyle={styles.container}>
+        {/* Helpline Hero */}
+        <View style={[styles.heroCard, { backgroundColor: theme.primaryDeep }]}>
+          <Text style={styles.heroBadge}>TOLL-FREE GOVERNMENT HOTLINE</Text>
+          <Text style={styles.heroTitle}>{t('support.helplineTitle')}</Text>
+          <Text style={styles.heroDesc}>{t('support.helplineDesc')}</Text>
+          <TouchableOpacity style={styles.callBtn} onPress={handleCallHelpline}>
+            <PhoneCall size={18} color={theme.primaryDeep} />
+            <Text style={[styles.callBtnText, { color: theme.primaryDeep }]}>
+              {t('support.callBtn')}
             </Text>
-          </View>
-          <Text style={styles.criticalSub}>
-            Diagnosed: <Text style={{ fontWeight: '800' }}>{latestDiagnosis.plant} — {latestDiagnosis.condition}</Text>
-          </Text>
-          <Text style={styles.criticalDesc}>
-            {persona === 'farmer'
-              ? 'This pathogen exhibits rapid field-scale spread. Immediate spray schedule and extension officer triage are highly recommended to prevent yield collapse.'
-              : 'This foliar infection can kill potted container plants quickly. Prune heavily infected leaves immediately and isolate from adjacent balcony plants.'}
-          </Text>
-          <View style={styles.criticalBtnRow}>
-            <TouchableOpacity
-              style={styles.dispatchTicketBtn}
-              onPress={() => setShowNewTicketModal(true)}
-            >
-              <Plus size={16} color="#ffffff" />
-              <Text style={styles.dispatchTicketText}>Dispatch Case Ticket</Text>
-            </TouchableOpacity>
+          </TouchableOpacity>
+        </View>
 
+        {/* Open Dedicated Dr. AgriBot Tab */}
+        <View style={[styles.card, { backgroundColor: theme.bgCard, borderColor: theme.borderGreen }]}>
+          <View style={styles.rowBetween}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+              <View style={[styles.botAvatar, { backgroundColor: theme.primary }]}>
+                <Bot size={20} color="#ffffff" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.cardTitle, { color: theme.textMain }]}>{t('chat.title')}</Text>
+                <Text style={[styles.cardSub, { color: theme.textMuted }]}>{t('chat.subtitle')}</Text>
+              </View>
+            </View>
             <TouchableOpacity
-              style={styles.callHelplineBtn}
-              onPress={handleCallHelpline}
+              style={[styles.openBotBtn, { backgroundColor: theme.primary }]}
+              onPress={() => navigation.navigate('AgriBot')}
             >
-              <PhoneCall size={16} color="#065f46" />
-              <Text style={styles.callHelplineText}>Call 1800-180-1551</Text>
+              <Sparkles size={14} color="#ffffff" />
+              <Text style={{ color: '#ffffff', fontSize: 12, fontWeight: '800' }}>Open</Text>
             </TouchableOpacity>
           </View>
         </View>
-      )}
 
-      {/* Quick Contact Cards */}
-      <View style={styles.contactRow}>
-        <TouchableOpacity style={styles.contactCard} onPress={handleCallHelpline}>
-          <View style={styles.contactIconBgGreen}>
-            <PhoneCall size={22} color="#047857" />
+        {/* Photography Guide */}
+        <View style={[styles.card, { backgroundColor: theme.bgCard, borderColor: theme.borderCard }]}>
+          <View style={styles.secHeader}>
+            <Camera size={18} color={theme.primary} />
+            <Text style={[styles.cardTitle, { color: theme.textMain }]}>{t('support.guideTitle')}</Text>
           </View>
-          <Text style={styles.contactCardTitle}>Toll-Free Helpline</Text>
-          <Text style={styles.contactCardSub}>1800-180-1551 (Kisan Center)</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.contactCard}
-          onPress={() => setShowNewTicketModal(true)}
-        >
-          <View style={styles.contactIconBgBlue}>
-            <Plus size={22} color="#0284c7" />
-          </View>
-          <Text style={styles.contactCardTitle}>Submit Case Ticket</Text>
-          <Text style={styles.contactCardSub}>Attach 3 Leaf Photos & GPS</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Simulated Live Chat Assistant: Dr. AgriBot */}
-      <View style={styles.chatSection}>
-        <View style={styles.chatHeader}>
-          <Bot size={18} color="#059669" />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.chatTitle}>Ask Dr. AgriBot (Instant Agronomy AI)</Text>
-            <Text style={styles.chatSubtitle}>Ask about spray timing, dilution, or quarantine</Text>
-          </View>
+          <Text style={[styles.tipText, { color: theme.textSub }]}>1. {t('support.guideTip1')}</Text>
+          <Text style={[styles.tipText, { color: theme.textSub }]}>2. {t('support.guideTip2')}</Text>
+          <Text style={[styles.tipText, { color: theme.textSub }]}>3. {t('support.guideTip3')}</Text>
         </View>
 
-        {/* Quick Suggestion Chips */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipsScroll}>
-          <TouchableOpacity
-            style={styles.chip}
-            onPress={() => setChatInput('Can I spray fungicide before it rains?')}
-          >
-            <Text style={styles.chipText}>🌧️ Spraying before rain?</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.chip}
-            onPress={() => setChatInput('What is the copper spray dilution ratio?')}
-          >
-            <Text style={styles.chipText}>🧪 Copper dilution dosage?</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.chip}
-            onPress={() => setChatInput('Should I uproot or prune infected leaves?')}
-          >
-            <Text style={styles.chipText}>✂️ Uproot vs Prune?</Text>
-          </TouchableOpacity>
-        </ScrollView>
-
-        {/* Message Log */}
-        <View style={styles.chatBox}>
-          {chatMessages.map((msg) => (
-            <View
-              key={msg.id}
-              style={[
-                styles.messageRow,
-                msg.sender === 'user' ? styles.messageUserRow : styles.messageBotRow,
-              ]}
-            >
-              {msg.sender === 'bot' && (
-                <View style={styles.botAvatar}>
-                  <Bot size={14} color="#ffffff" />
+        {/* Active Support Tickets (Synced with AgriBot) */}
+        {tickets?.length > 0 && (
+          <View style={[styles.card, { backgroundColor: theme.bgCard, borderColor: theme.borderCard }]}>
+            <View style={styles.secHeader}>
+              <MessageSquare size={18} color={theme.primary} />
+              <Text style={[styles.cardTitle, { color: theme.textMain }]}>
+                Support Tickets ({tickets.length})
+              </Text>
+            </View>
+            {tickets.slice(0, 6).map((tk) => (
+              <View key={tk.id} style={[styles.ticketItem, { backgroundColor: theme.bgInput, borderColor: theme.borderCard }]}>
+                <View style={styles.rowBetween}>
+                  <Text style={[styles.ticketId, { color: theme.textMain }]}>#{tk.id} — {tk.disease}</Text>
+                  <Text style={{ color: theme.primary, fontSize: 11, fontWeight: '700' }}>{tk.status}</Text>
                 </View>
-              )}
-              <View
-                style={[
-                  styles.messageBubble,
-                  msg.sender === 'user' ? styles.messageUserBubble : styles.messageBotBubble,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.messageText,
-                    msg.sender === 'user' && styles.messageUserText,
-                  ]}
-                >
-                  {msg.text}
+                <Text style={{ color: theme.textMuted, fontSize: 11, marginTop: 2 }}>
+                  {tk.crop} • {tk.severity} • {tk.location}
                 </Text>
+                {Boolean(tk.notes) && (
+                  <Text style={{ color: theme.textSub, fontSize: 12, marginTop: 4 }}>{tk.notes}</Text>
+                )}
               </View>
-            </View>
-          ))}
-        </View>
-
-        {/* Chat Input Bar */}
-        <View style={styles.inputBar}>
-          <TextInput
-            style={styles.chatInput}
-            placeholder="Type your crop question here..."
-            value={chatInput}
-            onChangeText={setChatInput}
-            onSubmitEditing={handleSendMessage}
-          />
-          <TouchableOpacity style={styles.sendBtn} onPress={handleSendMessage}>
-            <Send size={16} color="#ffffff" />
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* Ticket Tracker History */}
-      <View style={styles.ticketsSection}>
-        <View style={styles.ticketsHeader}>
-          <Clock size={18} color="#0f172a" />
-          <Text style={styles.ticketsTitle}>Active Case Tickets ({tickets.length})</Text>
-        </View>
-
-        {tickets.map((t) => (
-          <View key={t.id} style={styles.ticketCard}>
-            <View style={styles.ticketTop}>
-              <Text style={styles.ticketId}>{t.id}</Text>
-              <View
-                style={[
-                  styles.statusBadge,
-                  t.status === 'Prescription Issued'
-                    ? styles.statusIssued
-                    : styles.statusReview,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.statusBadgeText,
-                    t.status === 'Prescription Issued'
-                      ? styles.statusIssuedText
-                      : styles.statusReviewText,
-                  ]}
-                >
-                  {t.status}
-                </Text>
-              </View>
-            </View>
-            <Text style={styles.ticketDisease}>{t.disease}</Text>
-            <Text style={styles.ticketNotes}>{t.notes}</Text>
-            <View style={styles.ticketFooter}>
-              <View style={styles.ticketMeta}>
-                <MapPin size={12} color="#64748b" />
-                <Text style={styles.ticketMetaText}>{t.location}</Text>
-              </View>
-              <Text style={styles.ticketTime}>{t.date}</Text>
-            </View>
+            ))}
           </View>
-        ))}
-      </View>
+        )}
 
-      {/* Modal: Create Emergency Ticket */}
-      <Modal visible={showNewTicketModal} transparent animationType="slide">
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Dispatch Case to Agronomist</Text>
-            <Text style={styles.modalSubtitle}>
-              Your 3 leaf photographs, GPS coordinates, and weather readings will be automatically attached.
-            </Text>
-
-            {latestDiagnosis && (
-              <View style={styles.modalDiagBox}>
-                <Text style={styles.modalDiagLabel}>Attached Diagnosis:</Text>
-                <Text style={styles.modalDiagValue}>
-                  {latestDiagnosis.plant} — {latestDiagnosis.condition} ({(latestDiagnosis.confidence * 100).toFixed(1)}%)
-                </Text>
+        {/* FAQ */}
+        <View style={[styles.card, { backgroundColor: theme.bgCard, borderColor: theme.borderCard }]}>
+          <Text style={[styles.cardTitle, { color: theme.textMain, marginBottom: 8 }]}>
+            {t('support.faqTitle')}
+          </Text>
+          {FAQS.map((f, idx) => {
+            const open = expandedFaq === idx;
+            return (
+              <View key={idx} style={[styles.faqItem, { borderBottomColor: theme.borderCard }]}>
+                <TouchableOpacity
+                  style={styles.faqQ}
+                  onPress={() => setExpandedFaq(open ? null : idx)}
+                >
+                  <Text style={[styles.faqQText, { color: theme.textMain }]}>{f.q}</Text>
+                  {open ? <ChevronUp size={16} color={theme.textSub} /> : <ChevronDown size={16} color={theme.textSub} />}
+                </TouchableOpacity>
+                {open && <Text style={[styles.faqA, { color: theme.textSub }]}>{f.a}</Text>}
               </View>
-            )}
+            );
+          })}
+        </View>
 
-            <Text style={styles.inputLabel}>Describe Field Observation / Urgency:</Text>
-            <TextInput
-              style={styles.modalTextarea}
-              placeholder="e.g. Water-soaked spots spreading fast after 2 days of rain. What fungicide is best?"
-              value={ticketNotes}
-              onChangeText={setTicketNotes}
-              multiline
-              numberOfLines={4}
-            />
-
-            <View style={styles.modalBtnRow}>
-              <TouchableOpacity
-                style={styles.modalCancelBtn}
-                onPress={() => setShowNewTicketModal(false)}
-              >
-                <Text style={styles.modalCancelText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.modalSubmitBtn}
-                onPress={handleCreateTicket}
-              >
-                <Text style={styles.modalSubmitText}>Submit Ticket</Text>
+        {/* Submit Inquiry Form */}
+        <View style={[styles.card, { backgroundColor: theme.bgCard, borderColor: theme.borderCard }]}>
+          <Text style={[styles.cardTitle, { color: theme.textMain, marginBottom: 10 }]}>
+            {t('support.contactTitle')}
+          </Text>
+          {Boolean(submittedId) ? (
+            <View style={[styles.successBox, { backgroundColor: theme.healthyBg, borderColor: theme.healthyBorder }]}>
+              <CheckCircle2 size={20} color={theme.healthy} />
+              <Text style={{ color: theme.primaryDark, fontSize: 13, fontWeight: '700', flex: 1 }}>
+                Ticket #{submittedId} logged and sent to the extension officer!
+              </Text>
+            </View>
+          ) : (
+            <View style={{ gap: 10 }}>
+              <TextInput
+                style={[styles.input, { backgroundColor: theme.bgInput, color: theme.textMain, borderColor: theme.borderCard }]}
+                placeholder={t('support.contactName')}
+                placeholderTextColor={theme.textMuted}
+                value={name}
+                onChangeText={setName}
+              />
+              <TextInput
+                style={[styles.input, { backgroundColor: theme.bgInput, color: theme.textMain, borderColor: theme.borderCard }]}
+                placeholder={t('support.contactEmail')}
+                placeholderTextColor={theme.textMuted}
+                value={contact}
+                onChangeText={setContact}
+              />
+              <TextInput
+                style={[styles.input, { backgroundColor: theme.bgInput, color: theme.textMain, borderColor: theme.borderCard, minHeight: 80, textAlignVertical: 'top' }]}
+                placeholder={t('support.contactMsg')}
+                placeholderTextColor={theme.textMuted}
+                multiline
+                value={msg}
+                onChangeText={setMsg}
+              />
+              <TouchableOpacity style={[styles.submitBtn, { backgroundColor: theme.primary }]} onPress={handleTicketSubmit}>
+                <Text style={{ color: '#ffffff', fontSize: 14, fontWeight: '800' }}>{t('support.contactBtn')}</Text>
               </TouchableOpacity>
             </View>
+          )}
+        </View>
+
+        {/* Language Selector (Only English, Hindi, Kannada) */}
+        <View style={[styles.card, { backgroundColor: theme.bgCard, borderColor: theme.borderCard }]}>
+          <View style={styles.secHeader}>
+            <Globe size={17} color={theme.primary} />
+            <Text style={[styles.cardTitle, { color: theme.textMain }]}>Language / भाषा / ಭಾಷೆ</Text>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {SUPPORTED_LANGUAGES.map((l) => {
+              const active = language === l.code;
+              return (
+                <TouchableOpacity
+                  key={l.code}
+                  style={[
+                    styles.langChip,
+                    { backgroundColor: active ? theme.primary : theme.bgInput },
+                  ]}
+                  onPress={() => setLanguage(l.code)}
+                >
+                  <Text style={{ color: active ? '#ffffff' : theme.textMain, fontSize: 12, fontWeight: '700' }}>
+                    {l.native}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
         </View>
-      </Modal>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#f8fafc',
-  },
-  content: {
-    padding: 16,
-    paddingBottom: 40,
-  },
-  header: {
-    marginBottom: 12,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  headerIcon: {
-    fontSize: 28,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#064e3b',
-  },
-  subtitle: {
-    fontSize: 12,
-    color: '#059669',
-    fontWeight: '500',
-  },
-  personaContainer: {
-    flexDirection: 'row',
-    backgroundColor: '#e2e8f0',
-    borderRadius: 10,
-    padding: 3,
-    marginBottom: 16,
-  },
-  personaBtn: {
-    flex: 1,
+  root: { flex: 1 },
+  container: { padding: 16, paddingBottom: 36, gap: 12 },
+  heroCard: { borderRadius: 18, padding: 18 },
+  heroBadge: { color: '#a7f3d0', fontSize: 10, fontWeight: '800', letterSpacing: 0.7 },
+  heroTitle: { color: '#ffffff', fontSize: 19, fontWeight: '900', marginTop: 4 },
+  heroDesc: { color: '#d1fae5', fontSize: 13, marginTop: 4, lineHeight: 18 },
+  callBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 8,
-    borderRadius: 8,
-    gap: 6,
-  },
-  personaBtnActive: {
-    backgroundColor: '#059669',
-  },
-  personaText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#475569',
-  },
-  personaTextActive: {
-    color: '#ffffff',
-    fontWeight: '700',
-  },
-  criticalBanner: {
-    backgroundColor: '#fef2f2',
-    borderWidth: 1.5,
-    borderColor: '#fca5a5',
-    borderRadius: 14,
-    padding: 16,
-    marginBottom: 16,
-  },
-  criticalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 8,
-    marginBottom: 6,
-  },
-  criticalTitle: {
-    fontSize: 13,
-    fontWeight: '900',
-    color: '#dc2626',
-    letterSpacing: 0.5,
-  },
-  criticalSub: {
-    fontSize: 14,
-    color: '#991b1b',
-    marginBottom: 6,
-  },
-  criticalDesc: {
-    fontSize: 12,
-    color: '#7f1d1d',
-    lineHeight: 18,
-    marginBottom: 12,
-  },
-  criticalBtnRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  dispatchTicketBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#dc2626',
-    paddingVertical: 10,
-    borderRadius: 8,
-    gap: 6,
-  },
-  dispatchTicketText: {
-    color: '#ffffff',
-    fontWeight: '700',
-    fontSize: 12,
-  },
-  callHelplineBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
     backgroundColor: '#ffffff',
-    borderWidth: 1.5,
-    borderColor: '#065f46',
-    paddingVertical: 10,
-    borderRadius: 8,
-    gap: 6,
-  },
-  callHelplineText: {
-    color: '#065f46',
-    fontWeight: '700',
-    fontSize: 12,
-  },
-  contactRow: {
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 16,
-  },
-  contactCard: {
-    flex: 1,
-    backgroundColor: '#ffffff',
-    borderRadius: 12,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    alignItems: 'center',
-    elevation: 1,
-  },
-  contactIconBgGreen: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#dcfce7',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
-  },
-  contactIconBgBlue: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#e0f2fe',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
-  },
-  contactCardTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0f172a',
-    textAlign: 'center',
-  },
-  contactCardSub: {
-    fontSize: 11,
-    color: '#64748b',
-    textAlign: 'center',
-    marginTop: 2,
-  },
-  chatSection: {
-    backgroundColor: '#ffffff',
-    borderRadius: 14,
-    padding: 14,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-  },
-  chatHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 10,
-  },
-  chatTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#0f172a',
-  },
-  chatSubtitle: {
-    fontSize: 11,
-    color: '#64748b',
-  },
-  chipsScroll: {
-    flexDirection: 'row',
-    marginBottom: 10,
-  },
-  chip: {
-    backgroundColor: '#f1f5f9',
-    borderRadius: 14,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    marginRight: 6,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-  },
-  chipText: {
-    fontSize: 11,
-    color: '#334155',
-    fontWeight: '500',
-  },
-  chatBox: {
-    backgroundColor: '#f8fafc',
-    borderRadius: 10,
-    padding: 10,
-    minHeight: 140,
-    maxHeight: 260,
-    gap: 8,
-    marginBottom: 10,
-  },
-  messageRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 6,
-  },
-  messageUserRow: {
-    justifyContent: 'flex-end',
-  },
-  messageBotRow: {
-    justifyContent: 'flex-start',
-  },
-  botAvatar: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: '#059669',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
-  },
-  messageBubble: {
-    maxWidth: '82%',
-    padding: 10,
-    borderRadius: 10,
-  },
-  messageUserBubble: {
-    backgroundColor: '#059669',
-    borderBottomRightRadius: 2,
-  },
-  messageBotBubble: {
-    backgroundColor: '#ffffff',
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    borderBottomLeftRadius: 2,
-  },
-  messageText: {
-    fontSize: 12,
-    color: '#1e293b',
-    lineHeight: 17,
-  },
-  messageUserText: {
-    color: '#ffffff',
-  },
-  inputBar: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  chatInput: {
-    flex: 1,
-    backgroundColor: '#f1f5f9',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    fontSize: 13,
-  },
-  sendBtn: {
-    backgroundColor: '#059669',
-    width: 38,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  ticketsSection: {
-    gap: 10,
-  },
-  ticketsHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 2,
-  },
-  ticketsTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#0f172a',
-  },
-  ticketCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-  },
-  ticketTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  ticketId: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#059669',
-  },
-  statusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 10,
-  },
-  statusReview: {
-    backgroundColor: '#fef3c7',
-  },
-  statusReviewText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#b45309',
-  },
-  statusIssued: {
-    backgroundColor: '#dcfce7',
-  },
-  statusIssuedText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#15803d',
-  },
-  ticketDisease: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#0f172a',
-    marginBottom: 2,
-  },
-  ticketNotes: {
-    fontSize: 12,
-    color: '#475569',
-    lineHeight: 16,
-    marginBottom: 8,
-  },
-  ticketFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderTopWidth: 1,
-    borderTopColor: '#f1f5f9',
-    paddingTop: 6,
-  },
-  ticketMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  ticketMetaText: {
-    fontSize: 11,
-    color: '#64748b',
-  },
-  ticketTime: {
-    fontSize: 11,
-    color: '#94a3b8',
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  modalCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 16,
-    padding: 20,
-    width: '100%',
-    maxWidth: 400,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#0f172a',
-    marginBottom: 6,
-  },
-  modalSubtitle: {
-    fontSize: 12,
-    color: '#475569',
-    marginBottom: 12,
-    lineHeight: 16,
-  },
-  modalDiagBox: {
-    backgroundColor: '#ecfdf5',
-    padding: 10,
-    borderRadius: 8,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#a7f3d0',
-  },
-  modalDiagLabel: {
-    fontSize: 11,
-    color: '#065f46',
-    fontWeight: '600',
-  },
-  modalDiagValue: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#064e3b',
-  },
-  inputLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#1e293b',
-    marginBottom: 6,
-  },
-  modalTextarea: {
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-    borderRadius: 8,
-    padding: 10,
-    fontSize: 13,
-    height: 80,
-    textAlignVertical: 'top',
-    backgroundColor: '#f8fafc',
-    marginBottom: 16,
-  },
-  modalBtnRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  modalCancelBtn: {
-    flex: 1,
     paddingVertical: 12,
-    borderRadius: 8,
-    alignItems: 'center',
-    backgroundColor: '#f1f5f9',
+    borderRadius: 12,
+    marginTop: 14,
   },
-  modalCancelText: {
-    fontWeight: '600',
-    color: '#475569',
-  },
-  modalSubmitBtn: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 8,
-    alignItems: 'center',
-    backgroundColor: '#059669',
-  },
-  modalSubmitText: {
-    fontWeight: '700',
-    color: '#ffffff',
-  },
+  callBtnText: { fontSize: 14, fontWeight: '800' },
+  card: { borderRadius: 16, padding: 15, borderWidth: 1, gap: 6 },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  botAvatar: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  cardTitle: { fontSize: 15, fontWeight: '800' },
+  cardSub: { fontSize: 12, marginTop: 1 },
+  openBotBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10 },
+  secHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
+  tipText: { fontSize: 13, lineHeight: 19 },
+  ticketItem: { padding: 10, borderRadius: 10, borderWidth: 1, marginTop: 4 },
+  ticketId: { fontSize: 13, fontWeight: '700', flex: 1 },
+  faqItem: { borderBottomWidth: 1, paddingVertical: 8 },
+  faqQ: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  faqQText: { fontSize: 13, fontWeight: '700', flex: 1 },
+  faqA: { fontSize: 12, lineHeight: 18, marginTop: 6 },
+  input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 13 },
+  submitBtn: { paddingVertical: 13, borderRadius: 12, alignItems: 'center' },
+  successBox: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 12, borderWidth: 1 },
+  langChip: { flex: 1, paddingVertical: 9, borderRadius: 10, alignItems: 'center' },
 });

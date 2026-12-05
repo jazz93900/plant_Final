@@ -58,15 +58,42 @@ DEFAULT_CLASSES = [
 
 # Agronomic remediation guide for decision support (Explainable XAI + Practical Action)
 DISEASE_REMEDIES = {
+    # Apple
     "Apple_scab": "Apply fungicide such as captan or myclobutanil early in the season. Rake and dispose of fallen infected leaves.",
     "Black_rot": "Prune out dead or diseased wood. Remove mummified fruit from trees and ground. Apply copper or thiophanate-methyl.",
     "Cedar_apple_rust": "Remove nearby juniper/cedar hosts if possible. Apply protective fungicidal sprays at the pink bud stage.",
+    
+    # Cherry & Peach
+    "Powdery_mildew": "Apply potassium bicarbonate, sulfur sprays, or neem oil early in morning. Ensure open canopy air circulation.",
+    "Bacterial_spot": "Use certified pathogen-free planting stock. Avoid overhead irrigation. Treat with fixed copper combined with mancozeb.",
+    
+    # Corn / Maize
     "Cercospora_leaf_spot": "Rotate crops every 2-3 years. Use resistant hybrids. Apply strobilurin or triazole fungicides if severe.",
     "Common_rust": "Plant resistant cultivars. Apply foliar fungicides early if pustules appear before silking and weather is cool/humid.",
     "Northern_Leaf_Blight": "Incorporate crop residues by tillage. Use resistant hybrids. Treat with fungicides at first appearance.",
+    
+    # Grape
+    "Esca": "Prune infected cordons back to healthy green tissue. Disinfect shears with 70% alcohol. Treat pruning wounds with wound sealant.",
+    "Black_Measles": "Prune infected cordons back to healthy green tissue. Treat pruning wounds with wound sealant and reduce canopy humidity.",
+    "Leaf_blight": "Apply mancozeb or captan during early vine shoot growth. Ensure adequate vineyard drainage and trellis airflow.",
+    
+    # Citrus / Orange
+    "Haunglongbing": "Manage Asian citrus psyllid vector with systemic insecticides (imidacloprid). Remove infected trees to prevent grove spread.",
+    "Citrus_greening": "Control psyllid insect vectors. Apply nutritional foliar micronutrient sprays to maintain tree vigor. Quarantine infected blocks.",
+    
+    # Potato & Tomato Blights
     "Early_blight": "Ensure good spacing for air circulation. Avoid overhead watering. Apply copper-based or chlorothalonil fungicides.",
-    "Late_blight": "Immediately remove and destroy infected vines. Apply preventative systemic fungicides (mancozeb, chlorothalonil).",
-    "Bacterial_spot": "Use certified pathogen-free seeds. Avoid overhead irrigation. Treat with fixed copper combined with mancozeb.",
+    "Late_blight": "CRITICAL: Immediately remove and destroy infected foliage. Apply preventative systemic fungicides (mancozeb, dimethomorph).",
     "Leaf_Mold": "Improve greenhouse ventilation and lower humidity (<85%). Space plants properly. Use preventative copper fungicides.",
-    "healthy": "Crop shows vigorous vegetative growth with no visible foliar lesions. Maintain standard fertilization and irrigation."
+    "Septoria_leaf_spot": "Remove bottom 10 inches of foliage. Mulch soil to prevent rain splash. Apply chlorothalonil or copper soap.",
+    "Spider_mites": "Spray undersides of leaves with insecticidal soap or neem oil. Maintain soil moisture to deter dry-loving mites.",
+    "Target_Spot": "Improve crop canopy aeration. Avoid wetting foliage during irrigation. Apply azoxystrobin or chlorothalonil sprays.",
+    "YellowLeaf__Curl_Virus": "Control whitefly vectors using yellow sticky traps and insecticidal soap. Rogue out infected symptomatic plants.",
+    "mosaic_virus": "Disinfect tools with 10% bleach. Eliminate aphid and thrips vectors. Remove and burn infected plants immediately.",
+    
+    # Strawberry
+    "Leaf_scorch": "Remove infected older foliage after harvest. Apply captan or dodine fungicides before flowering. Avoid dense canopy.",
+    
+    # General Healthy
+    "healthy": "Crop shows vigorous vegetative growth with no visible foliar lesions. Maintain standard fertilization and drip irrigation."
 }

@@ -1,0 +1,36 @@
+[
+  {
+    "id": "AGRI-2026-1957",
+    "date": "Nov 29, 07:41 PM",
+    "crop": "Apple",
+    "disease": "Healthy",
+    "severity": "Healthy",
+    "urgency": "Low",
+    "status": "Submitted to Extension Officer",
+    "location": "Pune, Maharashtra",
+    "notes": "User wants to consult an agricultural expert for additional tips.",
+    "source": "chatbot"
+  },
+  {
+    "id": "AGRI-2026-1042",
+    "date": "Today, 10:15 AM",
+    "disease": "Tomato Late Blight",
+    "severity": "Critical",
+    "status": "In Review by Pathologist",
+    "urgency": "Critical",
+    "crop": "Tomato",
+    "location": "Pune District, Maharashtra",
+    "notes": "Water-soaked brown lesions rapidly spreading across lower foliage after continuous rain."
+  },
+  {
+    "id": "AGRI-2026-0988",
+    "date": "Yesterday, 3:40 PM",
+    "disease": "Bell Pepper Bacterial Spot",
+    "severity": "Moderate",
+    "status": "Prescription Issued",
+    "urgency": "Moderate",
+    "crop": "Bell Pepper",
+    "location": "Nashik, Maharashtra",
+    "notes": "Small circular spots with yellow halos. Recommended copper oxychloride spray."
+  }
+]

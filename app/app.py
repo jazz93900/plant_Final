@@ -26,6 +26,7 @@ from src.config import (
 )
 from src.dataset import get_transforms, generate_synthetic_samples
 from src.segmentation import segment_leaf_hsv, segment_leaf_otsu
+from src.leaf_validator import validate_leaf_image
 from src.models import CustomCNN, build_transfer_model, CBAMCNN
 from src.explainability import GradCAM, overlay_heatmap, get_diagnosis_report
 
@@ -113,7 +114,10 @@ def main():
             sample_classes = sorted([d.name for d in active_sample_dir.iterdir() if d.is_dir()])
             chosen_cls = st.selectbox("Sample Condition", sample_classes)
             valid_exts = {".jpg", ".jpeg", ".png", ".bmp", ".JPG"}
-            sample_files = [f for f in (active_sample_dir / chosen_cls).iterdir() if f.suffix in valid_exts][:30]
+            sample_files = sorted(
+                [f for f in (active_sample_dir / chosen_cls).iterdir() if f.suffix in valid_exts],
+                key=lambda p: (0 if "real" in p.name else 1, p.name)
+            )[:30]
             if sample_files:
                 selected_sample = st.selectbox("Select Sample Image", sample_files, format_func=lambda p: p.name)
                 pil_image = Image.open(selected_sample).convert("RGB")
@@ -137,6 +141,23 @@ def main():
     with col_results:
         st.subheader("2. AI Diagnosis & Explainability")
         if pil_image is not None:
+            # 1. Botanical Quality Gate: Validate leaf propriety before running CNN
+            quality = validate_leaf_image(pil_image)
+            if not quality["is_valid_leaf"]:
+                st.error(f"### ⚠️ Non-Leaf Image Detected\n\n**Reason:** {quality['reason']}")
+                st.warning(
+                    "AgriVision AI is trained specifically on crop foliar pathology (Tomato, Potato, Bell Pepper). "
+                    "To prevent false diagnoses, non-plant subjects are automatically filtered out. "
+                    "Please upload a clear photograph of a crop leaf blade."
+                )
+                st.info(
+                    f"**Diagnostic Details:**\n"
+                    f"- Foliage Ratio: {quality['foliage_ratio']*100:.1f}%\n"
+                    f"- Image Sharpness: {quality['sharpness']}\n"
+                    f"- Status Code: `{quality['code']}`"
+                )
+                return
+
             # Preprocess tensor
             transform = get_transforms(is_train=False)
             input_tensor = transform(pil_image_proc).unsqueeze(0).to(DEVICE)

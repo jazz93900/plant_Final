@@ -1,25 +1,52 @@
-import React, { createContext, useContext, useState } from 'react';
-import { DEFAULT_API_BASE_URL, calculateAgroWeatherRisk } from '../config/api';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  DEFAULT_API_BASE_URL,
+  calculateAgroWeatherRisk,
+  checkBackendHealth,
+  diagnoseLeafSpecimen,
+  fetchAgroWeather,
+  fetchSupportTickets,
+} from '../config/api';
+import { LIGHT_THEME, DARK_THEME } from '../theme';
 
 const AppContext = createContext(null);
 
-const INITIAL_LEAF_SLOTS = [
-  { id: 1, label: 'Leaf 1: Upper Canopy Surface', uri: null, isValid: false, error: null },
-  { id: 2, label: 'Leaf 2: Underside / Lesion Close-up', uri: null, isValid: false, error: null },
-  { id: 3, label: 'Leaf 3: Alternate Leaf / Branch', uri: null, isValid: false, error: null },
-];
+const KEY_USER = 'agrivision_user';
+const KEY_PROFILE = 'agrivision_gardening_profile';
+const KEY_THEME = 'agrivision_theme';
+const KEY_API_URL = 'agrivision_api_url';
 
 export function AppProvider({ children }) {
-  const [apiBaseUrl, setApiBaseUrl] = useState(DEFAULT_API_BASE_URL);
-  const [leafSlots, setLeafSlots] = useState(INITIAL_LEAF_SLOTS);
-  const [latestDiagnosis, setLatestDiagnosis] = useState(null);
-  const [latestImageUri, setLatestImageUri] = useState(null);
-  const [currentLocation, setCurrentLocation] = useState(null);
+  const [hydrated, setHydrated] = useState(false);
+  const [user, setUser] = useState(null);
+  const [gardeningProfile, setGardeningProfile] = useState(null);
+  const [apiBaseUrl, setApiBaseUrlState] = useState(DEFAULT_API_BASE_URL);
+  const [themeMode, setThemeMode] = useState('light');
+
+  // Scan & Triage
+  const [scanSpecimen, setScanSpecimen] = useState(null); // { uri, quality }
+  const [triageData, setTriageData] = useState({
+    duration: '2 to 3 days ago',
+    spread: 'Isolated to one leaf',
+    care: 'No recent inputs',
+    part: 'Lower older leaves',
+    notes: '',
+  });
+
+  // Diagnosis
+  const [diagnosisResults, setDiagnosisResults] = useState(null);
+  const [isDiagnosing, setIsDiagnosing] = useState(false);
+  const [diagnosisError, setDiagnosisError] = useState(null);
+
+  // Weather
   const [weatherData, setWeatherData] = useState(null);
   const [weatherRisk, setWeatherRisk] = useState(null);
-  const [persona, setPersona] = useState('farmer'); // 'farmer' | 'gardener'
-  const [questionnaireAnswers, setQuestionnaireAnswers] = useState(null);
+  const [weatherLoading, setWeatherLoading] = useState(false);
+  const [locationLabel, setLocationLabel] = useState('Pune, Maharashtra (Default)');
 
+  // Backend status & Tickets
+  const [backendOnline, setBackendOnline] = useState(null);
   const [tickets, setTickets] = useState([
     {
       id: 'AGRI-2026-1042',
@@ -32,108 +59,214 @@ export function AppProvider({ children }) {
       location: 'Pune District, Maharashtra',
       notes: 'Water-soaked brown lesions rapidly spreading across lower foliage after continuous rain.',
     },
-    {
-      id: 'AGRI-2026-0988',
-      date: 'Yesterday, 3:40 PM',
-      disease: 'Bell Pepper Bacterial Spot',
-      severity: 'Moderate',
-      status: 'Prescription Issued',
-      urgency: 'Moderate',
-      crop: 'Bell Pepper',
-      location: 'Nashik, Maharashtra',
-      notes: 'Small circular spots with yellow halos. Recommended copper oxychloride spray.',
-    },
   ]);
 
-  // Update an individual leaf slot
-  const updateLeafSlot = (slotIndex, uri, isValid, error = null) => {
-    setLeafSlots((prev) => {
-      const updated = [...prev];
-      updated[slotIndex] = {
-        ...updated[slotIndex],
-        uri,
-        isValid,
-        error,
-      };
-      return updated;
+  // Hydrate persisted state from AsyncStorage
+  useEffect(() => {
+    Promise.all([
+      AsyncStorage.getItem(KEY_USER),
+      AsyncStorage.getItem(KEY_PROFILE),
+      AsyncStorage.getItem(KEY_THEME),
+      AsyncStorage.getItem(KEY_API_URL),
+    ])
+      .then(([uRaw, pRaw, tRaw, urlRaw]) => {
+        if (uRaw) setUser(JSON.parse(uRaw));
+        if (pRaw) setGardeningProfile(JSON.parse(pRaw));
+        if (tRaw === 'dark' || tRaw === 'light') setThemeMode(tRaw);
+        if (urlRaw && urlRaw.startsWith('http')) setApiBaseUrlState(urlRaw);
+      })
+      .catch(() => {})
+      .finally(() => setHydrated(true));
+  }, []);
+
+  const setApiBaseUrl = useCallback((newUrl) => {
+    const cleaned = (newUrl || '').trim().replace(/\/+$/, '');
+    if (!cleaned) return;
+    setApiBaseUrlState(cleaned);
+    AsyncStorage.setItem(KEY_API_URL, cleaned).catch(() => {});
+  }, []);
+
+  const resetApiBaseUrl = useCallback(() => {
+    setApiBaseUrlState(DEFAULT_API_BASE_URL);
+    AsyncStorage.removeItem(KEY_API_URL).catch(() => {});
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setThemeMode((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      AsyncStorage.setItem(KEY_THEME, next).catch(() => {});
+      return next;
     });
-  };
+  }, []);
 
-  // Reset all leaf slots
-  const resetLeafSlots = () => {
-    setLeafSlots(INITIAL_LEAF_SLOTS);
-  };
-
-  // Set all 3 leaf slots at once (e.g. For 1-click benchmark demos)
-  const setAllLeafSlots = (uris) => {
-    setLeafSlots([
-      { id: 1, label: 'Leaf 1: Upper Canopy Surface', uri: uris[0] || null, isValid: true, error: null },
-      { id: 2, label: 'Leaf 2: Underside / Lesion Close-up', uri: uris[1] || null, isValid: true, error: null },
-      { id: 3, label: 'Leaf 3: Alternate Leaf / Branch', uri: uris[2] || null, isValid: true, error: null },
-    ]);
-  };
-
-  // Save new support ticket
-  const addTicket = (newTicket) => {
-    setTickets((prev) => [newTicket, ...prev]);
-  };
-
-  // Update weather data and re-calculate risk
-  const updateWeather = (data, condition = '') => {
-    setWeatherData(data);
-    const risk = calculateAgroWeatherRisk(data, condition || latestDiagnosis?.condition);
-    setWeatherRisk(risk);
-  };
-
-  // Submit and refine diagnosis through questionnaire
-  const submitQuestionnaire = (answers) => {
-    setQuestionnaireAnswers(answers);
-    if (latestDiagnosis) {
-      // Refine remedies and recommendations based on questionnaire
-      let tailoredRemedy = latestDiagnosis.remedy;
-      
-      if (answers.irrigation === 'Overhead Sprinkler / Hose') {
-        tailoredRemedy += '\n\n⚠️ URGENT WATERING NOTICE: Stop overhead sprinkler watering immediately. Splash water is the #1 vector dispersing fungal and bacterial spores to adjacent healthy leaves. Switch to ground drip or base watering.';
+  const probeBackend = useCallback(async () => {
+    const ok = await checkBackendHealth(apiBaseUrl);
+    setBackendOnline(ok);
+    if (ok) {
+      const serverTickets = await fetchSupportTickets(apiBaseUrl);
+      if (Array.isArray(serverTickets) && serverTickets.length > 0) {
+        setTickets(serverTickets);
       }
-      if (answers.symptomAge === 'Over a week ago' && !latestDiagnosis.is_healthy) {
-        tailoredRemedy += '\n\n🚨 CHRONIC PROGRESSION ALERT: Since infection has been active for over 7 days, systemic colonization is likely. Immediately prune heavily blighted leaves and submit an expert support ticket.';
-      }
-      if (answers.priorSpray === 'None' && !latestDiagnosis.is_healthy) {
-        tailoredRemedy += '\n\n🌱 FIRST INTERVENTION: No prior spray detected. Apply recommended treatment during morning hours after morning dew has evaporated.';
-      }
+    }
+    return ok;
+  }, [apiBaseUrl]);
 
-      setLatestDiagnosis((prev) => ({
-        ...prev,
-        questionnaireRefined: true,
-        tailoredRemedy,
-      }));
+  useEffect(() => {
+    if (!hydrated) return;
+    probeBackend();
+  }, [hydrated, probeBackend]);
+
+  const loadWeather = useCallback(async (lat = 18.5204, lon = 73.8567, label = 'Pune, Maharashtra') => {
+    setWeatherLoading(true);
+    try {
+      const data = await fetchAgroWeather(lat, lon);
+      const risk = calculateAgroWeatherRisk(data);
+      setWeatherData(data);
+      setWeatherRisk(risk);
+      setLocationLabel(label);
+    } finally {
+      setWeatherLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadWeather();
+  }, [loadWeather]);
+
+  // Auth helpers
+  const login = async (email, password) => {
+    if (!email || !email.includes('@')) throw new Error('Please enter a valid email address.');
+    if (!password || password.length < 8) throw new Error('Password must be at least 8 characters.');
+    const profile = {
+      id: `user_${Date.now()}`,
+      name: email.split('@')[0],
+      email,
+    };
+    setUser(profile);
+    await AsyncStorage.setItem(KEY_USER, JSON.stringify(profile));
+    return profile;
+  };
+
+  const register = async (name, email, password) => {
+    if (!name || name.trim().length < 2) throw new Error('Please enter your full name.');
+    if (!email || !email.includes('@')) throw new Error('Please enter a valid email address.');
+    if (!password || password.length < 8) throw new Error('Password must be at least 8 characters.');
+    const profile = {
+      id: `user_${Date.now()}`,
+      name: name.trim(),
+      email,
+    };
+    setUser(profile);
+    await AsyncStorage.setItem(KEY_USER, JSON.stringify(profile));
+    return profile;
+  };
+
+  const loginDemo = async () => {
+    const demo = {
+      id: 'demo_farmer',
+      name: 'Ramesh Patel (Demo)',
+      email: 'demo@agrivision.ai',
+      isDemo: true,
+    };
+    setUser(demo);
+    await AsyncStorage.setItem(KEY_USER, JSON.stringify(demo));
+    return demo;
+  };
+
+  const logout = async () => {
+    setUser(null);
+    setScanSpecimen(null);
+    setDiagnosisResults(null);
+    await AsyncStorage.removeItem(KEY_USER);
+  };
+
+  const saveProfile = async (answers) => {
+    const profile = {
+      ...answers,
+      completed: true,
+      completedAt: new Date().toISOString(),
+    };
+    setGardeningProfile(profile);
+    await AsyncStorage.setItem(KEY_PROFILE, JSON.stringify(profile));
+    return profile;
+  };
+
+  const executeDiagnosis = async (updatedTriage) => {
+    if (!scanSpecimen?.uri) {
+      throw new Error('No leaf specimen selected to analyze.');
+    }
+    setIsDiagnosing(true);
+    setDiagnosisError(null);
+    try {
+      const activeTriage = updatedTriage || triageData;
+      const res = await diagnoseLeafSpecimen({
+        uri: scanSpecimen.uri,
+        base64Data: scanSpecimen.base64Data || null,
+        apiBaseUrl,
+        triageAnswers: activeTriage,
+        gardeningProfile: gardeningProfile || {},
+        includeHeatmap: true,
+        segMethod: 'none',
+      });
+      setDiagnosisResults(res);
+      return res;
+    } catch (err) {
+      setDiagnosisError(err.message || 'Diagnostic analysis failed.');
+      throw err;
+    } finally {
+      setIsDiagnosing(false);
     }
   };
+
+  const clearScan = () => {
+    setScanSpecimen(null);
+    setDiagnosisResults(null);
+    setDiagnosisError(null);
+  };
+
+  const addTicket = useCallback((newTicket) => {
+    if (!newTicket) return;
+    setTickets((prev) => [newTicket, ...prev.filter((t) => t.id !== newTicket.id)]);
+  }, []);
+
+  const theme = themeMode === 'dark' ? DARK_THEME : LIGHT_THEME;
 
   return (
     <AppContext.Provider
       value={{
+        hydrated,
+        user,
+        login,
+        register,
+        loginDemo,
+        logout,
+        gardeningProfile,
+        saveProfile,
+        hasCompletedQuestionnaire: Boolean(gardeningProfile?.completed),
         apiBaseUrl,
         setApiBaseUrl,
-        leafSlots,
-        updateLeafSlot,
-        resetLeafSlots,
-        setAllLeafSlots,
-        latestDiagnosis,
-        setLatestDiagnosis,
-        latestImageUri,
-        setLatestImageUri,
-        currentLocation,
-        setCurrentLocation,
+        resetApiBaseUrl,
+        backendOnline,
+        probeBackend,
+        scanSpecimen,
+        setScanSpecimen,
+        clearScan,
+        triageData,
+        setTriageData,
+        diagnosisResults,
+        isDiagnosing,
+        diagnosisError,
+        executeDiagnosis,
         weatherData,
         weatherRisk,
-        updateWeather,
-        persona,
-        setPersona,
-        questionnaireAnswers,
-        submitQuestionnaire,
+        weatherLoading,
+        locationLabel,
+        loadWeather,
         tickets,
         addTicket,
+        theme,
+        themeMode,
+        toggleTheme,
       }}
     >
       {children}
@@ -142,9 +275,7 @@ export function AppProvider({ children }) {
 }
 
 export function useApp() {
-  const context = useContext(AppContext);
-  if (!context) {
-    throw new Error('useApp must be used within an AppProvider');
-  }
-  return context;
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used within an AppProvider');
+  return ctx;
 }

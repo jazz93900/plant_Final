@@ -33,3 +33,6 @@ data/processed/
 # Ignore heavy or duplicate checkpoints; keep lightweight mobilenet_v3_best.pth (~13MB)
 checkpoints/custom_cnn_best.pth
 checkpoints/best_model.pth
+
+# Environment variables
+.env

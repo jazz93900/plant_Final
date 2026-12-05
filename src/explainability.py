@@ -133,20 +133,34 @@ def overlay_heatmap(
 def get_diagnosis_report(class_name: str, confidence: float) -> dict:
     """
     Generates a farmer-friendly diagnosis report with agronomic advice.
+    Cleans up 38-class PlantVillage dataset folder formats (e.g. Pepper,_bell, Corn_(maize)).
     """
     parts = class_name.split("___")
     plant = parts[0] if len(parts) > 1 else "Plant"
     condition = parts[1] if len(parts) > 1 else class_name
 
-    remedy = "Consult local agricultural extension service for tailored management."
+    # Clean up plant name formatting
+    clean_plant = plant.replace("_", " ").strip()
+    if "pepper" in clean_plant.lower() and "bell" in clean_plant.lower():
+        clean_plant = "Bell Pepper"
+    elif "corn" in clean_plant.lower():
+        clean_plant = "Corn (Maize)"
+    elif "cherry" in clean_plant.lower():
+        clean_plant = "Cherry"
+    elif "orange" in clean_plant.lower():
+        clean_plant = "Orange (Citrus)"
+
+    clean_condition = condition.replace("_", " ").strip().title()
+
+    remedy = "Maintain proper spacing and adequate irrigation. Consult local agricultural extension if disease persists."
     for key, text in DISEASE_REMEDIES.items():
-        if key.lower() in condition.lower():
+        if key.lower().replace("_", " ") in condition.lower().replace("_", " "):
             remedy = text
             break
 
     return {
-        "plant": plant,
-        "condition": condition.replace("_", " "),
+        "plant": clean_plant,
+        "condition": clean_condition,
         "confidence": confidence,
         "is_healthy": "healthy" in condition.lower(),
         "remedy": remedy

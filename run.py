@@ -53,6 +53,7 @@ from src.dataset import (
 from src.train import get_model, train_model
 from src.evaluate import evaluate_model
 from src.explainability import GradCAM, overlay_heatmap, get_diagnosis_report
+from src.leaf_validator import validate_leaf_image
 from PIL import Image
 import torch
 
@@ -162,6 +163,18 @@ def cmd_explain(args):
     model.eval()
 
     pil_img = Image.open(img_path).convert("RGB")
+
+    # Botanical Leaf Quality Gate: check leaf propriety before inference
+    quality = validate_leaf_image(pil_img)
+    if not quality["is_valid_leaf"]:
+        print("\n" + "="*50)
+        print("❌ NON-LEAF IMAGE DETECTED")
+        print(f"  Target Image:       {img_path.name}")
+        print(f"  Validation Status:  {quality['code']}")
+        print(f"  Reason:             {quality['reason']}")
+        print("="*50 + "\n")
+        return
+
     transform = get_transforms(is_train=False)
     tensor = transform(pil_img).unsqueeze(0).to(DEVICE)
 

@@ -7,6 +7,7 @@ from typing import Tuple, Optional
 import cv2
 import numpy as np
 from PIL import Image
+from src.leaf_validator import validate_leaf_image
 
 
 def segment_leaf_hsv(

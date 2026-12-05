@@ -9,16 +9,18 @@ import io
 import time
 import base64
 import urllib.request
-from typing import List, Dict, Any
+import json
+from typing import List, Dict, Any, Optional
 import cv2
 
 # Add project root to sys.path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from fastapi import FastAPI, UploadFile, File, Query, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, Query, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel
 from PIL import Image
 import numpy as np
 import torch
@@ -27,8 +29,18 @@ import torch.nn.functional as F
 from src.config import CHECKPOINT_DIR, DEFAULT_CLASSES, DEVICE
 from src.dataset import get_transforms
 from src.segmentation import segment_leaf_hsv, segment_leaf_otsu
+from src.leaf_validator import validate_leaf_image, warm_leaf_clip_gate
 from src.models import build_transfer_model, CustomCNN, CBAMCNN
 from src.explainability import GradCAM, overlay_heatmap, get_diagnosis_report
+from src.chatbot import (
+    generate_initial_greeting,
+    get_cached_tts_audio,
+    load_tickets,
+    run_chat_turn,
+    save_ticket,
+    synthesize_speech_base64,
+    transcribe_audio_bytes,
+)
 
 
 app = FastAPI(
@@ -92,6 +104,7 @@ def load_inference_model():
 @app.on_event("startup")
 def startup_event():
     load_inference_model()
+    warm_leaf_clip_gate()
 
 
 @app.get("/", tags=["Info"])
@@ -149,25 +162,33 @@ def read_image_from_upload(upload_file: UploadFile) -> Image.Image:
     return Image.open(io.BytesIO(raw_bytes)).convert("RGB")
 
 
-@app.post("/predict", tags=["Inference"])
-def predict_leaf_disease(
-    file: UploadFile = File(..., description="Image file of the plant leaf"),
-    include_heatmap: bool = Query(True, description="Whether to compute and return Grad-CAM heatmap base64"),
-    seg_method: str = Query("none", pattern="^(none|hsv|otsu)$", description="Background segmentation method")
-):
-    """
-    Classifies a plant leaf photograph and optionally generates a Grad-CAM heatmap overlay.
-    """
+def _run_single_prediction(pil_image: Image.Image, include_heatmap: bool = True, seg_method: str = "none") -> Dict[str, Any]:
     if container.model is None:
         load_inference_model()
 
-    # Read and validate image
-    try:
-        pil_image = read_image_from_upload(file)
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Invalid image file: {str(e)}")
-
     start_time = time.perf_counter()
+
+    # 1. Botanical Leaf Quality Gate: verify that the image is an authentic plant leaf
+    quality = validate_leaf_image(pil_image)
+    if not quality["is_valid_leaf"]:
+        elapsed_ms = (time.perf_counter() - start_time) * 1000.0
+        return {
+            "success": False,
+            "is_leaf": False,
+            "error": "Non-leaf image detected",
+            "message": quality["reason"],
+            "reason": quality["reason"],
+            "code": quality["code"],
+            "quality_metrics": quality,
+            "plant": None,
+            "condition": None,
+            "is_healthy": None,
+            "confidence": 0.0,
+            "remedy": quality["reason"],
+            "top3_predictions": [],
+            "inference_latency_ms": round(elapsed_ms, 2),
+            "gradcam_heatmap_base64": None
+        }
 
     # Apply background suppression if requested
     img_np = np.array(pil_image)
@@ -194,7 +215,7 @@ def predict_leaf_disease(
     with torch.no_grad():
         logits = container.model(input_tensor)
         probs = F.softmax(logits, dim=1).squeeze().cpu().numpy()
-    
+
     top3_indices = np.argsort(probs)[-3:][::-1]
     top3_list = [
         {"class": container.class_names[i], "probability": float(probs[i])}
@@ -212,6 +233,7 @@ def predict_leaf_disease(
 
     return {
         "success": True,
+        "is_leaf": True,
         "plant": report["plant"],
         "condition": report["condition"],
         "is_healthy": report["is_healthy"],
@@ -219,81 +241,63 @@ def predict_leaf_disease(
         "remedy": report["remedy"],
         "top3_predictions": top3_list,
         "inference_latency_ms": round(elapsed_ms, 2),
-        "gradcam_heatmap_base64": heatmap_base64
+        "gradcam_heatmap_base64": heatmap_base64,
+        "quality_metrics": quality
     }
+
+
+class Base64PredictRequest(BaseModel):
+    image_base64: str
+    include_heatmap: bool = True
+    seg_method: str = "none"
+
+
+@app.post("/predict-json", tags=["Inference"])
+def predict_leaf_disease_json(req: Base64PredictRequest):
+    """Classifies a base64 / data-URI leaf photograph (ideal for mobile & web demos)."""
+    try:
+        raw_str = req.image_base64.strip()
+        if "base64," in raw_str[:100]:
+            _, raw_str = raw_str.split("base64,", 1)
+        img_bytes = base64.b64decode(raw_str)
+        pil_image = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Invalid base64 image: {str(e)}")
+    return _run_single_prediction(pil_image, include_heatmap=req.include_heatmap, seg_method=req.seg_method)
+
+
+@app.post("/predict", tags=["Inference"])
+def predict_leaf_disease(
+    file: UploadFile = File(..., description="Image file of the plant leaf"),
+    include_heatmap: bool = Query(True, description="Whether to compute and return Grad-CAM heatmap base64"),
+    seg_method: str = Query("none", pattern="^(none|hsv|otsu)$", description="Background segmentation method")
+):
+    """
+    Classifies a plant leaf photograph and optionally generates a Grad-CAM heatmap overlay.
+    """
+    try:
+        pil_image = read_image_from_upload(file)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Invalid image file: {str(e)}")
+
+    return _run_single_prediction(pil_image, include_heatmap=include_heatmap, seg_method=seg_method)
 
 
 def check_image_leaf_quality(pil_image: Image.Image) -> Dict[str, Any]:
     """
-    Validates whether an uploaded image is a proper plant leaf:
-    1. Brightness check (reject pitch dark or washed out photos)
-    2. Blur / Sharpness check (Laplacian variance)
-    3. Foliage vegetation presence (HSV green/brown leaf tissue ratio)
+    Validates whether an uploaded image is an authentic plant leaf.
+    Uses Botanical Leaf Quality Gate (HSV foliage, skin/object detection, blur & exposure).
     """
-    img_np = np.array(pil_image)
-    if len(img_np.shape) == 2:
-        gray = img_np
-    else:
-        gray = cv2.cvtColor(img_np, cv2.COLOR_RGB2GRAY)
-    
-    # 1. Brightness / Luminance
-    mean_brightness = float(np.mean(gray))
-    if mean_brightness < 30.0:
-        return {
-            "is_proper": False,
-            "reason": "Image is too dark. Please take photo in adequate lighting.",
-            "code": "TOO_DARK",
-            "sharpness": 0.0,
-            "vegetation_ratio": 0.0,
-            "brightness": round(mean_brightness, 1)
-        }
-    if mean_brightness > 245.0:
-        return {
-            "is_proper": False,
-            "reason": "Image is overexposed or washed out. Please avoid harsh direct flash or glare.",
-            "code": "OVEREXPOSED",
-            "sharpness": 0.0,
-            "vegetation_ratio": 0.0,
-            "brightness": round(mean_brightness, 1)
-        }
-
-    # 2. Blur / Sharpness via Laplacian variance
-    laplacian = cv2.Laplacian(gray, cv2.CV_64F)
-    sharpness = float(laplacian.var())
-    if sharpness < 20.0:
-        return {
-            "is_proper": False,
-            "reason": "Image is blurry or out of focus. Please hold camera steady and retake.",
-            "code": "BLURRY",
-            "sharpness": round(sharpness, 2),
-            "vegetation_ratio": 0.0,
-            "brightness": round(mean_brightness, 1)
-        }
-
-    # 3. Foliage / Vegetation presence
-    try:
-        _, mask = segment_leaf_hsv(img_np)
-        vegetation_ratio = float(np.count_nonzero(mask) / mask.size)
-    except Exception:
-        vegetation_ratio = 0.5  # fallback if segmentation fails
-
-    if vegetation_ratio < 0.10:
-        return {
-            "is_proper": False,
-            "reason": "No clear plant leaf detected. Please center the crop leaf blade in the camera view.",
-            "code": "NO_LEAF_DETECTED",
-            "sharpness": round(sharpness, 2),
-            "vegetation_ratio": round(vegetation_ratio, 3),
-            "brightness": round(mean_brightness, 1)
-        }
-
+    quality = validate_leaf_image(pil_image)
     return {
-        "is_proper": True,
-        "reason": "Leaf image verified successfully.",
-        "code": "VALID_LEAF",
-        "sharpness": round(sharpness, 2),
-        "vegetation_ratio": round(vegetation_ratio, 3),
-        "brightness": round(mean_brightness, 1)
+        "is_proper": quality["is_valid_leaf"],
+        "reason": quality["reason"],
+        "code": quality["code"],
+        "sharpness": quality["sharpness"],
+        "vegetation_ratio": quality["foliage_ratio"],
+        "green_ratio": quality["green_ratio"],
+        "brightness": quality["brightness"],
+        "details": quality
     }
 
 
@@ -438,4 +442,158 @@ def predict_batch_leaves(
         "inference_latency_ms": round(elapsed_ms, 2),
         "gradcam_heatmap_base64": leaf_results[0]["gradcam_heatmap_base64"] if leaf_results else None
     }
+
+
+# ---------------------------------------------------------------------------
+# Sarvam AI Multilingual Chatbot, Voice (STT + TTS) & Support Tickets
+# ---------------------------------------------------------------------------
+
+
+class ChatMessageItem(BaseModel):
+    role: str
+    content: str
+
+
+class ChatRequest(BaseModel):
+    messages: List[ChatMessageItem] = []
+    language: str = "en"
+    diagnosis_context: Optional[Dict[str, Any]] = None
+    pending_ticket: Optional[Dict[str, Any]] = None
+    include_tts: bool = False
+
+
+class GreetingRequest(BaseModel):
+    language: str = "en"
+    diagnosis_context: Optional[Dict[str, Any]] = None
+    include_tts: bool = False
+
+
+class TTSRequest(BaseModel):
+    text: str
+    language: str = "en"
+
+
+class TicketCreateRequest(BaseModel):
+    crop: Optional[str] = "Crop Specimen"
+    disease: Optional[str] = "Foliar Pathology Inquiry"
+    severity: Optional[str] = "Moderate"
+    urgency: Optional[str] = "Moderate"
+    location: Optional[str] = "Field Location"
+    notes: Optional[str] = ""
+    source: Optional[str] = "support_form"
+
+
+@app.post("/chat/greeting", tags=["AgriBot"])
+def chat_greeting(req: GreetingRequest):
+    """Generates a diagnosis-aware initial greeting in English, Hindi, or Kannada."""
+    try:
+        return generate_initial_greeting(
+            language=req.language,
+            diagnosis_context=req.diagnosis_context,
+            include_tts=req.include_tts,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Greeting error: {str(e)}")
+
+
+@app.post("/chat", tags=["AgriBot"])
+def chat_with_agribot(req: ChatRequest):
+    """Runs a conversational turn with Dr. AgriBot (Sarvam AI) with ticket & helpline actions."""
+    try:
+        msgs = [{"role": m.role, "content": m.content} for m in req.messages]
+        return run_chat_turn(
+            messages=msgs,
+            language=req.language,
+            diagnosis_context=req.diagnosis_context,
+            pending_ticket=req.pending_ticket,
+            include_tts=req.include_tts,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Chat error: {str(e)}")
+
+
+@app.post("/voice-chat", tags=["AgriBot"])
+async def voice_chat_with_agribot(
+    audio: UploadFile = File(..., description="Recorded user voice audio"),
+    language: str = Form("en"),
+    messages_json: str = Form("[]"),
+    diagnosis_context_json: str = Form(""),
+    pending_ticket_json: str = Form(""),
+    include_tts: bool = Form(True),
+):
+    """Transcribes user speech (Sarvam STT), runs Dr. AgriBot LLM, and optionally synthesizes reply speech."""
+    try:
+        audio_bytes = await audio.read()
+        if not audio_bytes:
+            raise HTTPException(status_code=400, detail="Empty audio recording received.")
+
+        transcript = transcribe_audio_bytes(
+            audio_bytes=audio_bytes,
+            filename=audio.filename or "voice.webm",
+            language=language,
+            content_type=audio.content_type or "audio/webm",
+        )
+        if not transcript:
+            return {
+                "success": False,
+                "transcript": "",
+                "reply": "",
+                "error": "Could not understand audio clearly. Please try speaking again.",
+            }
+
+        history = json.loads(messages_json) if messages_json else []
+        diag_ctx = json.loads(diagnosis_context_json) if diagnosis_context_json else None
+        pending_tkt = json.loads(pending_ticket_json) if pending_ticket_json else None
+
+        history.append({"role": "user", "content": transcript})
+        result = run_chat_turn(
+            messages=history,
+            language=language,
+            diagnosis_context=diag_ctx,
+            pending_ticket=pending_tkt,
+            include_tts=include_tts,
+        )
+        result["transcript"] = transcript
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Voice chat error: {str(e)}")
+
+
+@app.post("/tts", tags=["AgriBot"])
+def text_to_speech(req: TTSRequest):
+    """Synthesizes speech MP3 base64 via Sarvam Bulbul v3 in English, Hindi, or Kannada."""
+    try:
+        audio_b64 = synthesize_speech_base64(req.text, req.language)
+        return {
+            "success": bool(audio_b64),
+            "audio_base64": audio_b64,
+            "audio_mime": "audio/mpeg",
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"TTS error: {str(e)}")
+
+
+@app.get("/tts-audio/{audio_id}", tags=["AgriBot"])
+def get_tts_audio(audio_id: str):
+    """Serves synthesized MP3 bytes by ID for mobile expo-audio streaming."""
+    raw = get_cached_tts_audio(audio_id)
+    if not raw:
+        raise HTTPException(status_code=404, detail="Audio clip expired or not found.")
+    return Response(content=raw, media_type="audio/mpeg")
+
+
+@app.get("/tickets", tags=["Support"])
+def list_support_tickets():
+    """Returns persisted agricultural support tickets."""
+    return {"success": True, "tickets": load_tickets()}
+
+
+@app.post("/tickets", tags=["Support"])
+def create_support_ticket(req: TicketCreateRequest):
+    """Creates and persists a support ticket."""
+    ticket = save_ticket(req.model_dump())
+    return {"success": True, "ticket": ticket}
+
 

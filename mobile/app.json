@@ -14,7 +14,8 @@
       "infoPlist": {
         "NSCameraUsageDescription": "Allow Plant Disease Detector to access your camera to photograph leaves for instant disease diagnosis.",
         "NSPhotoLibraryUsageDescription": "Allow Plant Disease Detector to access your photo gallery to select plant leaf specimens.",
-        "NSLocationWhenInUseUsageDescription": "Allow Plant Disease Detector to access your GPS location to fetch real-time localized agro-weather and foliar disease outbreak risks."
+        "NSLocationWhenInUseUsageDescription": "Allow Plant Disease Detector to access your GPS location to fetch real-time localized agro-weather and foliar disease outbreak risks.",
+        "NSMicrophoneUsageDescription": "Allow Plant Disease Detector to use your microphone to talk with Dr. AgriBot in English, Hindi, or Kannada."
       }
     },
     "android": {
@@ -26,7 +27,8 @@
         "CAMERA",
         "READ_MEDIA_IMAGES",
         "ACCESS_FINE_LOCATION",
-        "ACCESS_COARSE_LOCATION"
+        "ACCESS_COARSE_LOCATION",
+        "RECORD_AUDIO"
       ]
     },
     "web": {
@@ -45,7 +47,8 @@
         {
           "locationWhenInUsePermission": "The app accesses your location to fetch agricultural weather and calculate fungal disease risks."
         }
-      ]
+      ],
+      "expo-audio"
     ]
   }
 }
