@@ -40,17 +40,6 @@ export default function SplashPage() {
 
   return (
     <div className="splash-screen-container">
-      {/* Blurred Animated Nature Backdrop */}
-      <div className="nature-backdrop">
-        <div className="gradient-blob blob-1" />
-        <div className="gradient-blob blob-2" />
-        <div className="gradient-blob blob-3" />
-        <div className="nature-leaf-particle leaf-p1">🍃</div>
-        <div className="nature-leaf-particle leaf-p2">🌿</div>
-        <div className="nature-leaf-particle leaf-p3">🌱</div>
-        <div className="backdrop-blur-overlay" />
-      </div>
-
       {/* Top Language Bar */}
       <div className="splash-top-bar">
         <div className="splash-lang-pill">

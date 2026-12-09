@@ -590,5 +590,69 @@ npx expo start --clear
 
 ---
 
+## 🎨 15. Frontend Visual Update: Animated Garden Background
+
+### Overview
+AgriVision's frontend (`mobile/`, Expo React Native + React Native Web) now renders a layered, interactive **`<GardenBackground />`** behind every screen (`position: fixed` on Web, `StyleSheet.absoluteFill` on Native, `z-index: 0`, `pointer-events: none`) while preserving all existing fonts, typography tokens, wordmark styling, routes, and API integrations unchanged.
+
+The scene is composed of independent SVG/CSS layers—sky gradient, pulsing sun/rising moon + stars, parallax clouds, horizon trees, top-edge trailing vines and hanging planters, mid-ground foliage (snake plant, monstera, pothos, succulents, sapling), foreground wooden bench, ambient particles, and an animated watercolor-style gardener or AgriBot mascot—sitting beneath a soft readability scrim so foreground UI maintains WCAG AA contrast in both themes.
+
+### Screenshots & GIF Placeholders
+> *Add captured renders from `mobile/dist` or device builds in `assets/` when publishing:*
+- `![Light Mode Home Garden](assets/screenshots/garden-home-light.gif)` — Sunny pastel sky, drifting clouds, swaying vines, and daytime watering loop.
+- `![Dark Mode Transition](assets/screenshots/garden-dark-transition.gif)` — 1.5s sun-set to dusk to moon-rise with twinkling stars, fireflies, and calm night pruning/lantern pose.
+- `![Weather & Risk Dynamic Sky](assets/screenshots/garden-weather-rain.gif)` — Live rainy/windy/hot sky sync with subtle horizon risk tint and umbrella gardener.
+- `![Dr. AgriBot Cozy Greenhouse](assets/screenshots/garden-agribot-mascot.gif)` — `Mr. AgriBot` / `Ms. AgriBot` reactive corner mascot in light and moonlit greenhouses.
+
+### Scene-per-Page Mapping
+| Route / Screen | `scene` Prop | Composition, Mood & Character Behaviour |
+| :--- | :--- | :--- |
+| `Splash` | `home` | Full garden composition with sun/moon, vines, hanging baskets, wooden bench, sapling, and watering (light) or lantern/pruning (dark) gardener. |
+| `Login`, `Questionnaire` | `auth` | Calmer composition, fewer top/foreground elements, extra center blur (`backdropFilter: blur(4px)`) and stronger scrim; smaller waving gardener in corner. |
+| `Scanner`, `Triage` | `scanner` | Closer macro garden feel with large corner framing leaves and slightly dimmer scrim so the camera/upload viewport stands out; gardener holds a magnifying glass. |
+| `Results` | `results` | Healthy diagnosis brightens glow, adds extra blooms, and shows happy gardener thumbs-up; disease/severe diagnosis shifts to a calm muted overcast sky and concerned gardener. |
+| `Weather` | `weather` | Live sky & animations react to Open-Meteo `weatherData` (sunny, cloudy, rainy with raindrops & umbrella, windy with stronger sway, hot haze) and `weatherRisk` horizon glow (green/amber/red). |
+| `Support` | `help` | Cozy greenhouse/porch with potted shelves, warm lighting, and gardener seated at a table with a watering can and cup of tea waving hello. |
+| `AgriBot` (`ChatScreen`) | `agribot` | Cozy greenhouse (bright by day, moonlit with glowing lanterns at night) featuring `Mr. AgriBot` or `Ms. AgriBot` in the corner reacting to `idle`, `listening`, `thinking`, `answering`, `success`, and `error` states. |
+
+### Light vs Dark Mode Behaviour
+- **Light Mode (default on first open):** Sky-blue to near-white pastel gradient, pulsing sun with rotating rays, white parallax clouds, vibrant greens, terracotta/periwinkle pots, floating petals/butterfly, and the gardener's looping watering sequence (picks up watering can -> tilts & arcs water droplets -> nearby sapling perks up -> sets can down -> pats soil).
+- **Dark Mode (user-toggled, never auto-switched by OS):** Switching theme triggers a ~1.5s dusk cross-fade as the sun slides behind the horizon, the sky shifts to deep navy/indigo, the moon rises with soft glow, twinkling stars fade in, clouds turn bluish-purple, fireflies drift and glow, and the gardener switches to calm nighttime pruning/lantern-holding.
+
+### How Theme & Mascot Preferences Are Stored
+- **Theme (`themeMode`):** Stored in `AsyncStorage` under key `agrivision_theme` (`"light"` | `"dark"`, defaulting to `"light"` for new users). Toggled via the existing Sun/Moon button in `MobileHeader`.
+- **Mascot Variant (`mascotVariant`):** Stored in `AsyncStorage` under key `agrivision_mascot` (`"mr"` | `"ms"`, defaulting to `"mr"`). Changed in `MobileHeader`'s Settings modal (`Mr. AgriBot` / `Ms. AgriBot`).
+
+### How to Add a New Scene
+1. Add the scene key to `GARDEN_SCENES` and map its route name in `ROUTE_TO_SCENE` inside `mobile/src/components/garden/gardenTokens.js`.
+2. Add per-theme overrides (`light` and `dark`) for the new scene in `SCENE_OVERRIDES` (`skyTop`, `skyMid`, `skyBottom`, `scrimColor`, `scrimOpacity`, `foliageOpacity`, `glowColor`).
+3. Optionally add scene-specific foliage/props in `GardenFoliageLayers.js` and character pose/prop logic in `GardenerCharacter.js`.
+
+### Performance & Accessibility Notes
+- **GPU-only animations:** Web CSS `@keyframes` animate only `transform` and `opacity` (`mobile/src/components/garden/gardenStyles.js`).
+- **Tab visibility & low-power scaling:** Pauses CSS animations via `data-paused="true"` on `document.visibilitychange`, halves ambient particles on narrow (`< 640px`) or low-core/low-memory devices, lazy-loads `GardenerCharacter`, `AgriBotMascot`, and `AmbientParticles` into separate JS chunks (`3.1 KB`–`5.4 KB`), and ships a `49 KB` static WebP fallback (`mobile/assets/garden-fallback.webp`).
+- **Accessibility:** Marked `aria-hidden="true"`, `pointerEvents="none"`, and `importantForAccessibility="no-hide-descendants"` so it never traps focus or blocks taps. Honors `@media (prefers-reduced-motion: reduce)` by disabling looping animations and falling back to a simple opacity cross-fade.
+
+### Frontend Change List
+- **New Files:**
+  - `mobile/src/components/GardenBackground.js` — Main `<GardenBackground />` orchestrator with responsive scaling, scrim, reduced-motion/visibility handling, and static fallback support.
+  - `mobile/src/components/garden/gardenTokens.js` — Per-theme & per-scene tokens, CSS variable mapper (`--gv-*`), weather mood resolver, and `ROUTE_TO_SCENE` / `mapRouteToScene`.
+  - `mobile/src/components/garden/gardenStyles.js` — Web CSS `@keyframes` (`transform`/`opacity` only), `prefers-reduced-motion`, and tab-pause rules.
+  - `mobile/src/components/garden/GardenCelestialLayer.js` — Sky gradient, day->dusk->night transition, sun/rays, moon, stars, and parallax clouds.
+  - `mobile/src/components/garden/GardenFoliageLayers.js` — Horizon trees, top vines, hanging flower basket & macrame planter, wooden bench, corner plant clusters, greenhouse shelves, and scanner macro leaves.
+  - `mobile/src/components/garden/GardenerCharacter.js` — Animated gardener with scene-specific light/dark poses & props.
+  - `mobile/src/components/garden/AgriBotMascot.js` — `Mr. AgriBot` & `Ms. AgriBot` corner mascot reactive to chat states.
+  - `mobile/src/components/garden/AmbientParticles.js` — Petals, butterfly, fireflies, and raindrops.
+  - `mobile/assets/garden-fallback.webp` — Lightweight (`49 KB`) static watercolor fallback illustration.
+- **Edited Files:**
+  - `mobile/App.js` — Mounted `<GardenBackground />` once behind `NavigationContainer`, added route-to-scene tracking, transparent navigation surfaces, and `display` hiding for inactive tabs.
+  - `mobile/src/context/AppContext.js` — Added persisted `mascotVariant` (`agrivision_mascot`) and live `agribotState` state.
+  - `mobile/src/components/MobileHeader.js` — Added `Mr. AgriBot` / `Ms. AgriBot` selector in the existing Settings modal (existing Sun/Moon theme toggle preserved).
+  - `mobile/src/screens/ChatScreen.js` — Wired chat lifecycle (`loading`, `isRecording`, typing, reply, ticket submit, error) to `agribotState` and set root background to `'transparent'`.
+  - `mobile/src/screens/{SplashScreen,LoginScreen,ProfileQuestionnaireScreen,ScannerScreen,TriageScreen,ResultsScreen,WeatherScreen,SupportScreen}.js` — Set only the outer screen wrapper `backgroundColor` to `'transparent'` so the shared garden background shows through without altering any typography, wordmark, or layout.
+- **Unchanged Intentionally:** All existing font families, font sizes, font weights, typography tokens, wordmark styling, API clients, and backend endpoints.
+
+---
+
 ## 📜 License
 This project is open-source and distributed under the **MIT License**.

@@ -93,7 +93,7 @@ class TestExplainabilityGradCAM(unittest.TestCase):
         # Test diagnosis report
         report = get_diagnosis_report("Tomato___Early_blight", confidence)
         self.assertEqual(report["plant"], "Tomato")
-        self.assertIn("Early blight", report["condition"])
+        self.assertIn("Early Blight", report["condition"])
         self.assertIn("copper-based", report["remedy"])
 
         cam.remove_hooks()

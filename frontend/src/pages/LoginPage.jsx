@@ -57,12 +57,6 @@ export default function LoginPage() {
 
   return (
     <div className="auth-page-container">
-      {/* Background Ambience */}
-      <div className="auth-nature-backdrop">
-        <div className="gradient-blob blob-1" />
-        <div className="gradient-blob blob-2" />
-      </div>
-
       <div className="auth-card-wrapper">
         <div className="auth-card">
           {/* Header */}

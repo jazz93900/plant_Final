@@ -2,6 +2,8 @@ import React, { Suspense } from 'react';
 import { useApp } from './context/AppContext';
 import Navbar from './components/Navbar';
 import TabBar from './components/TabBar';
+import GardenBackground from './components/GardenBackground';
+import { mapRouteToScene } from './components/garden/gardenTokens';
 
 // Pages
 import SplashPage from './pages/SplashPage';
@@ -15,7 +17,17 @@ import ChatPage from './pages/ChatPage';
 import SupportPage from './pages/SupportPage';
 
 export default function App() {
-  const { route } = useApp();
+  const {
+    route,
+    theme,
+    weatherData,
+    weatherRisk,
+    diagnosisResults,
+    agribotState,
+    mascotVariant,
+  } = useApp();
+
+  const scene = mapRouteToScene(route);
 
   const renderActiveRoute = () => {
     switch (route) {
@@ -44,6 +56,17 @@ export default function App() {
 
   return (
     <div className={`app-root ${route === 'welcome' ? 'route-welcome' : ''}`}>
+      {/* Full-viewport Animated Garden Background */}
+      <GardenBackground
+        theme={theme}
+        scene={scene}
+        weatherData={weatherData}
+        weatherRisk={weatherRisk}
+        diagnosisResults={diagnosisResults}
+        agribotState={agribotState}
+        mascotVariant={mascotVariant}
+      />
+
       {/* Top Navbar */}
       <Navbar />
 

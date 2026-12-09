@@ -24,6 +24,7 @@ import { useTranslation } from '../i18n/I18nContext';
 import { validateLeafImage } from '../config/api';
 import { REAL_BENCHMARK_SAMPLES } from '../data/benchmarkSamples';
 import MobileHeader from '../components/MobileHeader';
+import { CONTAINER_WIDTH } from '../theme';
 
 export default function ScannerScreen({ navigation }) {
   const { scanSpecimen, setScanSpecimen, clearScan, apiBaseUrl, theme } = useApp();
@@ -78,20 +79,24 @@ export default function ScannerScreen({ navigation }) {
     }
   };
 
-  const handleBenchmarkSample = (key) => {
+  const handleBenchmarkSample = async (key) => {
     const dataUri = REAL_BENCHMARK_SAMPLES[key];
     if (dataUri) {
-      setScanSpecimen({
-        uri: dataUri,
-        quality: { is_proper: true, reason: 'Authentic botanical leaf verified.' },
-      });
+      setScanSpecimen({ uri: dataUri, base64Data: dataUri, quality: null });
+      setValidating(true);
+      try {
+        const q = await validateLeafImage(dataUri, apiBaseUrl);
+        setScanSpecimen({ uri: dataUri, base64Data: dataUri, quality: q });
+      } finally {
+        setValidating(false);
+      }
     }
   };
 
   const q = scanSpecimen?.quality;
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.bgApp }]}>
+    <View style={[styles.root, { backgroundColor: 'transparent' }]}>
       <MobileHeader />
       <ScrollView contentContainerStyle={styles.container}>
         <View style={styles.header}>
@@ -257,7 +262,7 @@ export default function ScannerScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  container: { padding: 16, paddingBottom: 32 },
+  container: { ...CONTAINER_WIDTH.standard, paddingVertical: 16, paddingHorizontal: 8, paddingBottom: 32 },
   header: { alignItems: 'center', marginBottom: 14 },
   headerEmoji: { fontSize: 28, marginBottom: 4 },
   title: { fontSize: 22, fontWeight: '800', textAlign: 'center' },

@@ -3,6 +3,8 @@ Streamlit Web Application: Plant Leaf Disease Detection & Grad-CAM XAI
 Provides interactive diagnosis, Grad-CAM symptom heatmaps, and agronomic remedies.
 """
 
+import io
+import base64
 from pathlib import Path
 import sys
 
@@ -27,6 +29,7 @@ from src.config import (
 from src.dataset import get_transforms, generate_synthetic_samples
 from src.segmentation import segment_leaf_hsv, segment_leaf_otsu
 from src.leaf_validator import validate_leaf_image
+from src.species_gate import diagnose_leaf_pipeline
 from src.models import CustomCNN, build_transfer_model, CBAMCNN
 from src.explainability import GradCAM, overlay_heatmap, get_diagnosis_report
 
@@ -40,7 +43,11 @@ st.set_page_config(
 
 @st.cache_resource
 def load_trained_model(checkpoint_path: Path, arch_name: str, num_classes: int):
-    """Loads model weights and returns the model instance."""
+    """Loads trained model weights and returns the model instance."""
+    if not checkpoint_path.exists():
+        raise FileNotFoundError(
+            f"No trained checkpoint found at {checkpoint_path}. Cannot run inference without trained weights."
+        )
     if arch_name == "custom_cnn":
         model = CustomCNN(num_classes=num_classes)
     elif arch_name == "cbam_cnn":
@@ -48,11 +55,10 @@ def load_trained_model(checkpoint_path: Path, arch_name: str, num_classes: int):
     else:
         model = build_transfer_model(arch_name=arch_name, num_classes=num_classes, pretrained=False)
 
-    if checkpoint_path.exists():
-        checkpoint = torch.load(checkpoint_path, map_location=DEVICE)
-        state_dict = checkpoint.get("model_state_dict", checkpoint)
-        model.load_state_dict(state_dict)
-    
+    checkpoint = torch.load(checkpoint_path, map_location=DEVICE)
+    state_dict = checkpoint.get("model_state_dict", checkpoint)
+    model.load_state_dict(state_dict)
+
     model.to(DEVICE)
     model.eval()
     return model
@@ -75,13 +81,12 @@ def main():
 
     # Detect trained classes or available dataset classes
     pv_dir = PROJECT_ROOT / "data" / "raw" / "PlantVillage"
-    if ckpt_file.exists():
-        ckpt = torch.load(ckpt_file, map_location=DEVICE)
-        class_names = ckpt.get("class_names", DEFAULT_CLASSES)
-    elif pv_dir.exists() and any(pv_dir.glob("*/*.*")):
-        class_names = sorted([d.name for d in pv_dir.iterdir() if d.is_dir()])
-    else:
-        class_names = DEFAULT_CLASSES
+    if not ckpt_file.exists():
+        st.error(f"No trained model checkpoint found for `{selected_arch}` in `{CHECKPOINT_DIR}`.")
+        return
+
+    ckpt = torch.load(ckpt_file, map_location=DEVICE)
+    class_names = ckpt.get("class_names", DEFAULT_CLASSES)
 
     model = load_trained_model(ckpt_file, selected_arch, len(class_names))
 
@@ -141,42 +146,50 @@ def main():
     with col_results:
         st.subheader("2. AI Diagnosis & Explainability")
         if pil_image is not None:
-            # 1. Botanical Quality Gate: Validate leaf propriety before running CNN
-            quality = validate_leaf_image(pil_image)
-            if not quality["is_valid_leaf"]:
-                st.error(f"### ⚠️ Non-Leaf Image Detected\n\n**Reason:** {quality['reason']}")
-                st.warning(
-                    "AgriVision AI is trained specifically on crop foliar pathology (Tomato, Potato, Bell Pepper). "
-                    "To prevent false diagnoses, non-plant subjects are automatically filtered out. "
-                    "Please upload a clear photograph of a crop leaf blade."
-                )
+            seg_flag = "hsv" if seg_method == "HSV Mask" else "otsu" if seg_method == "Otsu Thresholding" else "none"
+            result = diagnose_leaf_pipeline(
+                pil_image=pil_image,
+                model=model,
+                class_names=class_names,
+                include_heatmap=True,
+                seg_method=seg_flag,
+                device=DEVICE,
+            )
+            quality = result["quality_metrics"]
+
+            if not result["success"]:
+                code = result.get("code", "")
+                if result.get("is_leaf") is False:
+                    st.error(f"### ⚠️ Non-Leaf Image Detected\n\n**Reason:** {result['reason']}")
+                    st.warning(
+                        "AgriVision AI only evaluates authentic crop leaves. "
+                        "To prevent false diagnoses, fruits, flowers, stems, grass, and non-plant subjects are filtered out."
+                    )
+                elif code == "UNSUPPORTED_SPECIES":
+                    st.error(f"### ⚠️ Unsupported Plant Species\n\n{result['reason']}")
+                else:
+                    st.warning(f"### ⚠️ Uncertain Identification\n\n{result['reason']}")
+
                 st.info(
                     f"**Diagnostic Details:**\n"
                     f"- Foliage Ratio: {quality['foliage_ratio']*100:.1f}%\n"
                     f"- Image Sharpness: {quality['sharpness']}\n"
-                    f"- Status Code: `{quality['code']}`"
+                    f"- Status Code: `{code}`"
                 )
                 return
 
-            # Preprocess tensor
-            transform = get_transforms(is_train=False)
-            input_tensor = transform(pil_image_proc).unsqueeze(0).to(DEVICE)
-
-            # Grad-CAM computation
-            grad_cam = GradCAM(model)
-            heatmap, pred_idx, confidence = grad_cam.generate_heatmap(input_tensor)
-            pred_class = class_names[pred_idx] if pred_idx < len(class_names) else f"Class_{pred_idx}"
-            report = get_diagnosis_report(pred_class, confidence)
+            confidence = result["confidence"]
 
             # Status Banner
-            if report["is_healthy"]:
-                st.success(f"### Result: {report['plant']} - Healthy ({confidence*100:.1f}%)")
+            if result["is_healthy"]:
+                st.success(f"### Result: {result['plant']} - Healthy ({confidence*100:.1f}%)")
             else:
-                st.error(f"### Detected: {report['plant']} - {report['condition']} ({confidence*100:.1f}%)")
+                st.error(f"### Detected: {result['plant']} - {result['condition']} ({confidence*100:.1f}%)")
 
             # Overlay Heatmap
-            overlaid_img, _ = overlay_heatmap(pil_image, heatmap, alpha=cam_alpha)
-            st.image(overlaid_img, caption="Grad-CAM Lesion Activation Heatmap", use_container_width=True)
+            if result.get("gradcam_heatmap_base64"):
+                overlaid_img = Image.open(io.BytesIO(base64.b64decode(result["gradcam_heatmap_base64"])))
+                st.image(overlaid_img, caption="Grad-CAM Lesion Activation Heatmap", use_container_width=True)
 
             st.markdown(
                 "💡 **Interpretability Note (XAI):** Warmer colors (red/yellow) indicate the specific visual patterns "
@@ -187,19 +200,14 @@ def main():
             # Agronomic Remediation Guide
             st.divider()
             st.markdown("### 🚜 Agronomic Management & Remediation")
-            st.markdown(f"**Recommended Action:** {report['remedy']}")
+            st.markdown(f"**Recommended Action:** {result['remedy']}")
 
             # Confidence distribution
-            with torch.no_grad():
-                logits = model(input_tensor)
-                probs = F.softmax(logits, dim=1).squeeze().cpu().numpy()
-
-            top5_indices = np.argsort(probs)[-5:][::-1]
             st.divider()
             st.markdown("### 📊 Top Diagnostic Probabilities")
-            for idx in top5_indices:
-                cls_label = class_names[idx].replace("___", " : ").replace("_", " ")
-                prob = probs[idx]
+            for pred in result.get("top3_predictions", []):
+                cls_label = pred["class"].replace("___", " : ").replace("_", " ")
+                prob = pred["probability"]
                 st.progress(float(prob), text=f"{cls_label} — {prob*100:.1f}%")
         else:
             st.info("👈 Upload an image or select a sample leaf from the sidebar to view automated diagnosis.")

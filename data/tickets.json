@@ -1,5 +1,29 @@
 [
   {
+    "id": "AGRI-2026-3278",
+    "date": "Dec 08, 10:21 AM",
+    "crop": "Crop Specimen",
+    "disease": "Farmer Inquiry",
+    "severity": "Moderate",
+    "urgency": "Moderate",
+    "status": "Submitted to Extension Officer",
+    "location": "12.97°N, 77.71°E (GPS)",
+    "notes": "abc (N/A): hello crops re failing",
+    "source": "support_form"
+  },
+  {
+    "id": "AGRI-2026-3381",
+    "date": "Dec 06, 04:41 PM",
+    "crop": "Tomato",
+    "disease": "Late Blight",
+    "severity": "Critical Outbreak",
+    "urgency": "High",
+    "status": "Submitted to Extension Officer",
+    "location": "Pune, Maharashtra",
+    "notes": "Spreading rapidly after rain; recommended immediate pruning of infected leaves and application of metalaxyl or copper spray",
+    "source": "chatbot"
+  },
+  {
     "id": "AGRI-2026-1957",
     "date": "Nov 29, 07:41 PM",
     "crop": "Apple",

@@ -219,22 +219,29 @@ async function buildImageFormData(fieldName, imageUri) {
 }
 
 /**
- * Validates leaf image via FastAPI /validate-leaf (never fakes success when offline).
+ * Validates leaf image via FastAPI /validate-leaf or /validate-leaf-json (never fakes success when offline or for data URIs).
  */
 export async function validateLeafImage(imageUri, apiBaseUrl) {
-  if (imageUri.startsWith('data:')) {
-    return { is_proper: true, reason: 'Authentic botanical leaf verified.', code: 'VALID_LEAF' };
-  }
-
   try {
-    const formData = await buildImageFormData('file', imageUri);
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 12000);
-    const res = await fetch(`${apiBaseUrl}/validate-leaf`, {
-      method: 'POST',
-      body: formData,
-      signal: controller.signal,
-    });
+    let res;
+
+    if (imageUri && imageUri.startsWith('data:')) {
+      res = await fetch(`${apiBaseUrl}/validate-leaf-json`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image_base64: imageUri }),
+        signal: controller.signal,
+      });
+    } else {
+      const formData = await buildImageFormData('file', imageUri);
+      res = await fetch(`${apiBaseUrl}/validate-leaf`, {
+        method: 'POST',
+        body: formData,
+        signal: controller.signal,
+      });
+    }
     clearTimeout(timeoutId);
 
     if (!res.ok) {
@@ -317,14 +324,15 @@ export async function diagnoseLeafSpecimen({
   if (result.is_leaf === false || result.success === false) {
     return {
       success: false,
-      is_leaf: false,
+      is_leaf: result.is_leaf !== undefined ? result.is_leaf : false,
       error: result.message || result.error || 'No plant leaf detected.',
       reason:
         result.reason ||
         result.message ||
-        'The uploaded photograph does not appear to contain a crop leaf.',
+        'The uploaded photograph does not appear to contain a supported crop leaf.',
       code: result.code || 'NON_LEAF',
       quality_metrics: result.quality_metrics,
+      species_verification: result.species_verification,
     };
   }
 
@@ -464,8 +472,21 @@ export async function sendVoiceChatMessage(
 ) {
   const formData = new FormData();
   if (Platform.OS === 'web') {
-    const blob = await fetch(audioUri).then((r) => r.blob());
-    formData.append('audio', blob, 'voice.webm');
+    const rawBlob = await fetch(audioUri).then((r) => r.blob());
+    if (!rawBlob || rawBlob.size === 0) {
+      throw new Error('Empty audio recording. Please speak for at least 1 second.');
+    }
+    const baseMime = (rawBlob.type || 'audio/webm').split(';')[0].trim().toLowerCase() || 'audio/webm';
+    const ext = baseMime.includes('mp4') || baseMime.includes('m4a')
+      ? 'm4a'
+      : baseMime.includes('ogg')
+      ? 'ogg'
+      : baseMime.includes('wav')
+      ? 'wav'
+      : 'webm';
+    const uploadMime = baseMime === 'audio/m4a' ? 'audio/x-m4a' : baseMime;
+    const cleanBlob = new Blob([rawBlob], { type: uploadMime });
+    formData.append('audio', cleanBlob, `voice.${ext}`);
   } else {
     formData.append('audio', new ExpoFile(audioUri));
   }
@@ -475,10 +496,18 @@ export async function sendVoiceChatMessage(
   formData.append('pending_ticket_json', pendingTicket ? JSON.stringify(pendingTicket) : '');
   formData.append('include_tts', String(includeTts));
 
-  const res = await fetch(`${apiBaseUrl}/voice-chat`, {
-    method: 'POST',
-    body: formData,
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 30000);
+  let res;
+  try {
+    res = await fetch(`${apiBaseUrl}/voice-chat`, {
+      method: 'POST',
+      body: formData,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || `Voice chat failed (${res.status})`);

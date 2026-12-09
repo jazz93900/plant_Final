@@ -312,12 +312,98 @@ def synthesize_speech_base64(text: str, language: str) -> Optional[str]:
     return audios[0] if audios else None
 
 
+_SARVAM_ALLOWED_AUDIO_MIMES = {
+    "audio/mpeg", "audio/mp3", "audio/mpeg3", "audio/x-mpeg-3", "audio/x-mp3",
+    "audio/wav", "audio/x-wav", "audio/wave",
+    "audio/pcm_s16le", "audio/l16", "audio/raw",
+    "application/octet-stream",
+    "audio/aac", "audio/x-aac",
+    "audio/aiff", "audio/x-aiff",
+    "audio/ogg", "audio/opus",
+    "audio/flac", "audio/x-flac",
+    "audio/mp4", "audio/x-m4a",
+    "audio/amr", "audio/x-ms-wma",
+    "audio/webm", "video/webm",
+}
+
+_AUDIO_MIME_ALIASES = {
+    "audio/m4a": ("audio/x-m4a", "voice.m4a"),
+    "video/mp4": ("audio/mp4", "voice.mp4"),
+    "audio/x-webm": ("audio/webm", "voice.webm"),
+    "audio/wave": ("audio/wav", "voice.wav"),
+    "audio/x-wav": ("audio/wav", "voice.wav"),
+    "audio/aacp": ("audio/aac", "voice.aac"),
+}
+
+
+def _normalize_audio_upload(
+    audio_bytes: bytes,
+    filename: Optional[str],
+    content_type: Optional[str],
+) -> Tuple[str, str]:
+    """
+    Normalizes recorded audio filename and MIME type to values accepted by Sarvam STT.
+    Strips codec parameters (e.g. 'audio/webm;codecs=opus' -> 'audio/webm'), maps aliases
+    (e.g. 'audio/m4a' -> 'audio/x-m4a'), and inspects container magic bytes when ambiguous.
+    """
+    head = audio_bytes[:12]
+    sniffed: Optional[Tuple[str, str]] = None
+    if len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WAVE":
+        sniffed = ("audio/wav", "voice.wav")
+    elif head.startswith(b"\x1a\x45\xdf\xa3"):
+        sniffed = ("audio/webm", "voice.webm")
+    elif head.startswith(b"OggS"):
+        sniffed = ("audio/ogg", "voice.ogg")
+    elif len(head) >= 8 and head[4:8] == b"ftyp":
+        sniffed = ("audio/x-m4a", "voice.m4a")
+    elif head.startswith(b"ID3") or (len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0):
+        sniffed = ("audio/mpeg", "voice.mp3")
+    elif head.startswith(b"#!AMR"):
+        sniffed = ("audio/amr", "voice.amr")
+    elif head.startswith(b"fLaC"):
+        sniffed = ("audio/flac", "voice.flac")
+
+    base_ct = (content_type or "").split(";", 1)[0].strip().lower()
+    if sniffed is not None:
+        norm_ct, default_name = sniffed
+        safe_name = filename or default_name
+        if "." not in safe_name:
+            safe_name = default_name
+        return safe_name, norm_ct
+
+    if base_ct in _AUDIO_MIME_ALIASES:
+        norm_ct, default_name = _AUDIO_MIME_ALIASES[base_ct]
+        return filename or default_name, norm_ct
+
+    if base_ct in _SARVAM_ALLOWED_AUDIO_MIMES:
+        return filename or "voice.webm", base_ct
+
+    ext = Path(filename or "").suffix.lower()
+    ext_map = {
+        ".m4a": ("audio/x-m4a", "voice.m4a"),
+        ".mp4": ("audio/mp4", "voice.mp4"),
+        ".webm": ("audio/webm", "voice.webm"),
+        ".wav": ("audio/wav", "voice.wav"),
+        ".ogg": ("audio/ogg", "voice.ogg"),
+        ".mp3": ("audio/mpeg", "voice.mp3"),
+        ".aac": ("audio/aac", "voice.aac"),
+        ".amr": ("audio/amr", "voice.amr"),
+        ".flac": ("audio/flac", "voice.flac"),
+    }
+    if ext in ext_map:
+        norm_ct, default_name = ext_map[ext]
+        return filename or default_name, norm_ct
+
+    return filename or "voice.webm", "audio/webm"
+
+
 def transcribe_audio_bytes(audio_bytes: bytes, filename: str, language: str, content_type: str = "audio/webm") -> str:
     lang = normalize_language(language)
     lang_info = SUPPORTED_CHAT_LANGUAGES[lang]
+    norm_filename, norm_ct = _normalize_audio_upload(audio_bytes, filename, content_type)
     client = get_sarvam_client()
     resp = client.speech_to_text.transcribe(
-        file=(filename or "voice.webm", audio_bytes, content_type or "audio/webm"),
+        file=(norm_filename, audio_bytes, norm_ct),
         model="saaras:v3",
         mode="transcribe",
         language_code=lang_info["bcp47"],

@@ -30,6 +30,9 @@ export default function ChatPage() {
     triageData,
     addTicket,
     navigate,
+    mascotVariant,
+    setMascotVariant,
+    setAgribotState,
   } = useApp();
   const { language, setLanguage, t } = useTranslation();
 
@@ -47,6 +50,40 @@ export default function ChatPage() {
   const audioPlayerRef = useRef(null);
   const scrollRef = useRef(null);
   const lastGreetingKeyRef = useRef('');
+  const mascotTimerRef = useRef(null);
+  const mascotPulseRef = useRef(false);
+
+  const pulseMascotState = (nextState, durationMs = 3000) => {
+    if (mascotTimerRef.current) clearTimeout(mascotTimerRef.current);
+    mascotPulseRef.current = true;
+    setAgribotState(nextState);
+    mascotTimerRef.current = setTimeout(() => {
+      mascotPulseRef.current = false;
+      setAgribotState('idle');
+    }, durationMs);
+  };
+
+  useEffect(() => {
+    if (loading) {
+      mascotPulseRef.current = false;
+      setAgribotState('thinking');
+    } else if (isRecording || inputText.trim().length > 0) {
+      mascotPulseRef.current = false;
+      setAgribotState('listening');
+    } else if (errorMsg) {
+      mascotPulseRef.current = false;
+      setAgribotState('error');
+    } else if (!mascotPulseRef.current) {
+      setAgribotState('idle');
+    }
+  }, [loading, isRecording, inputText, errorMsg, setAgribotState]);
+
+  useEffect(() => {
+    return () => {
+      if (mascotTimerRef.current) clearTimeout(mascotTimerRef.current);
+      setAgribotState('idle');
+    };
+  }, [setAgribotState]);
 
   const buildDiagnosisContext = () => {
     if (!diagnosisResults || diagnosisResults.is_leaf === false) return null;
@@ -143,6 +180,9 @@ export default function ChatPage() {
     if (res.submitted_ticket) {
       setPendingTicket(null);
       addTicket(res.submitted_ticket);
+      pulseMascotState('success', 3800);
+    } else {
+      pulseMascotState('answering', 2600);
     }
     if (res.action?.type === 'CALL_HELPLINE') {
       setCallBanner(true);
@@ -268,6 +308,16 @@ export default function ChatPage() {
                   {l.native}
                 </button>
               ))}
+              <button
+                type="button"
+                className="support-lang-chip"
+                onClick={() => setMascotVariant(mascotVariant === 'mr' ? 'ms' : 'mr')}
+                title="Switch Garden Mascot (Mr. / Ms. AgriBot)"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+              >
+                <Bot size={15} />
+                <span>{mascotVariant === 'ms' ? 'Ms. AgriBot' : 'Mr. AgriBot'}</span>
+              </button>
               <button
                 type="button"
                 className="support-lang-chip"

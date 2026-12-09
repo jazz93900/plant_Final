@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Mail, Lock, User, Eye, EyeOff, ArrowRight, Sparkles } from 'lucide-react-native';
 import { useApp } from '../context/AppContext';
 import { useTranslation } from '../i18n/I18nContext';
+import { CONTAINER_WIDTH } from '../theme';
 
 export default function LoginScreen({ navigation }) {
   const { login, register, loginDemo, hasCompletedQuestionnaire, theme } = useApp();
@@ -58,7 +59,7 @@ export default function LoginScreen({ navigation }) {
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: theme.bgApp }]}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: 'transparent' }]}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -175,9 +176,11 @@ export default function LoginScreen({ navigation }) {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   container: {
+    ...CONTAINER_WIDTH.narrow,
     flexGrow: 1,
     justifyContent: 'center',
-    padding: 18,
+    paddingVertical: 18,
+    paddingHorizontal: 8,
   },
   card: {
     borderRadius: 20,

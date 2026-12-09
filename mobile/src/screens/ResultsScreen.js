@@ -20,6 +20,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { useTranslation } from '../i18n/I18nContext';
 import MobileHeader from '../components/MobileHeader';
+import { CONTAINER_WIDTH } from '../theme';
 
 export default function ResultsScreen({ navigation }) {
   const { diagnosisResults, scanSpecimen, clearScan, theme } = useApp();
@@ -30,7 +31,7 @@ export default function ResultsScreen({ navigation }) {
 
   if (!diagnosisResults || !scanSpecimen) {
     return (
-      <View style={[styles.root, { backgroundColor: theme.bgApp }]}>
+      <View style={[styles.root, { backgroundColor: 'transparent' }]}>
         <MobileHeader />
         <View style={styles.emptyBox}>
           <Text style={{ fontSize: 48, marginBottom: 10 }}>🍃</Text>
@@ -47,17 +48,41 @@ export default function ResultsScreen({ navigation }) {
     );
   }
 
-  // Non-leaf rejection screen (green fruit / skin / object / blurry)
-  if (diagnosisResults.is_leaf === false) {
+  // Rejection screen (non-leaf, unsupported plant species, or uncertain identification)
+  if (diagnosisResults.success === false || diagnosisResults.is_leaf === false) {
+    const code = diagnosisResults.code || '';
+    const isUnsupported = code === 'UNSUPPORTED_SPECIES' || code === 'UNSUPPORTED_CONDITION';
+    const isUncertain = code === 'UNCERTAIN_IDENTIFICATION' || code === 'UNCERTAIN_LEAF';
+    const pillLabel = isUnsupported
+      ? 'Unsupported Plant'
+      : isUncertain
+      ? 'Uncertain Identification'
+      : 'Validation Rejected';
+    const rejectHeading = isUnsupported
+      ? 'Plant Not in Training Dataset'
+      : isUncertain
+      ? 'Please Upload a Clearer Image'
+      : 'No Plant Leaf Detected';
+    const whyHeading = isUnsupported
+      ? 'Why cannot this plant be evaluated?'
+      : isUncertain
+      ? 'Why was identification paused?'
+      : 'Why was this image rejected?';
+    const whyExplanation = isUnsupported
+      ? 'This plant species or disease category is outside the 38 crop-disease classes the model was trained on, so predictions are blocked to prevent false diagnoses.'
+      : isUncertain
+      ? 'The model could not identify the plant species or disease with sufficient confidence. Uploading a clearer close-up prevents guessing the wrong plant or condition.'
+      : 'AgriVision only diagnoses crop leaves. Non-leaf inputs (fruits, flowers, stems, grass, hands, faces, objects, or blurry frames) are rejected to prevent false diagnoses.';
+
     return (
-      <View style={[styles.root, { backgroundColor: theme.bgApp }]}>
+      <View style={[styles.root, { backgroundColor: 'transparent' }]}>
         <MobileHeader />
         <ScrollView contentContainerStyle={styles.container}>
           <View style={[styles.rejectCard, { backgroundColor: theme.bgCard, borderColor: theme.critical }]}>
             <View style={[styles.rejectPill, { backgroundColor: theme.criticalBg }]}>
-              <Text style={[styles.rejectPillText, { color: theme.critical }]}>Validation Rejected</Text>
+              <Text style={[styles.rejectPillText, { color: theme.critical }]}>{pillLabel}</Text>
             </View>
-            <Text style={[styles.rejectTitle, { color: theme.critical }]}>No Plant Leaf Detected</Text>
+            <Text style={[styles.rejectTitle, { color: theme.critical }]}>{rejectHeading}</Text>
             <Text style={[styles.rejectReason, { color: theme.textSub }]}>
               {diagnosisResults.reason || diagnosisResults.error}
             </Text>
@@ -70,12 +95,12 @@ export default function ResultsScreen({ navigation }) {
             )}
 
             <View style={[styles.whyBox, { backgroundColor: theme.criticalBg, borderColor: theme.criticalBorder }]}>
-              <Text style={[styles.whyTitle, { color: theme.critical }]}>Why was this image rejected?</Text>
+              <Text style={[styles.whyTitle, { color: theme.critical }]}>{whyHeading}</Text>
               <Text style={[styles.whyBody, { color: theme.textMain }]}>
-                AgriVision only diagnoses crop leaves. Non-leaf inputs (fruits like green guava, hands, faces, objects, or blurry frames) are rejected to prevent false diagnoses.
+                {whyExplanation}
               </Text>
               <Text style={[styles.whyTip, { color: theme.textSub }]}>• Ensure a single crop leaf is clearly visible and centered</Text>
-              <Text style={[styles.whyTip, { color: theme.textSub }]}>• Avoid fruits, vegetables, skin, walls, or harsh glare</Text>
+              <Text style={[styles.whyTip, { color: theme.textSub }]}>• Avoid fruits, flowers, stems, grass, skin, or harsh glare</Text>
             </View>
 
             <TouchableOpacity
@@ -119,7 +144,7 @@ export default function ResultsScreen({ navigation }) {
   };
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.bgApp }]}>
+    <View style={[styles.root, { backgroundColor: 'transparent' }]}>
       <MobileHeader />
       <ScrollView contentContainerStyle={styles.container}>
         {/* Hero Card */}
@@ -387,8 +412,8 @@ export default function ResultsScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  container: { padding: 16, paddingBottom: 36, gap: 12 },
-  emptyBox: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
+  container: { ...CONTAINER_WIDTH.wide, paddingVertical: 16, paddingHorizontal: 8, paddingBottom: 36, gap: 12 },
+  emptyBox: { ...CONTAINER_WIDTH.standard, flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
   emptyTitle: { fontSize: 19, fontWeight: '800', marginBottom: 6 },
   emptyDesc: { fontSize: 13, textAlign: 'center', marginBottom: 16 },
   primaryBtn: {

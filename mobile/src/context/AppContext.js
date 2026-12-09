@@ -16,6 +16,7 @@ const KEY_USER = 'agrivision_user';
 const KEY_PROFILE = 'agrivision_gardening_profile';
 const KEY_THEME = 'agrivision_theme';
 const KEY_API_URL = 'agrivision_api_url';
+const KEY_MASCOT = 'agrivision_mascot';
 
 export function AppProvider({ children }) {
   const [hydrated, setHydrated] = useState(false);
@@ -23,6 +24,8 @@ export function AppProvider({ children }) {
   const [gardeningProfile, setGardeningProfile] = useState(null);
   const [apiBaseUrl, setApiBaseUrlState] = useState(DEFAULT_API_BASE_URL);
   const [themeMode, setThemeMode] = useState('light');
+  const [mascotVariant, setMascotVariantState] = useState('mr');
+  const [agribotState, setAgribotState] = useState('idle');
 
   // Scan & Triage
   const [scanSpecimen, setScanSpecimen] = useState(null); // { uri, quality }
@@ -68,12 +71,14 @@ export function AppProvider({ children }) {
       AsyncStorage.getItem(KEY_PROFILE),
       AsyncStorage.getItem(KEY_THEME),
       AsyncStorage.getItem(KEY_API_URL),
+      AsyncStorage.getItem(KEY_MASCOT),
     ])
-      .then(([uRaw, pRaw, tRaw, urlRaw]) => {
+      .then(([uRaw, pRaw, tRaw, urlRaw, mRaw]) => {
         if (uRaw) setUser(JSON.parse(uRaw));
         if (pRaw) setGardeningProfile(JSON.parse(pRaw));
         if (tRaw === 'dark' || tRaw === 'light') setThemeMode(tRaw);
         if (urlRaw && urlRaw.startsWith('http')) setApiBaseUrlState(urlRaw);
+        if (mRaw === 'mr' || mRaw === 'ms') setMascotVariantState(mRaw);
       })
       .catch(() => {})
       .finally(() => setHydrated(true));
@@ -97,6 +102,12 @@ export function AppProvider({ children }) {
       AsyncStorage.setItem(KEY_THEME, next).catch(() => {});
       return next;
     });
+  }, []);
+
+  const setMascotVariant = useCallback((variant) => {
+    const next = variant === 'ms' ? 'ms' : 'mr';
+    setMascotVariantState(next);
+    AsyncStorage.setItem(KEY_MASCOT, next).catch(() => {});
   }, []);
 
   const probeBackend = useCallback(async () => {
@@ -267,6 +278,10 @@ export function AppProvider({ children }) {
         theme,
         themeMode,
         toggleTheme,
+        mascotVariant,
+        setMascotVariant,
+        agribotState,
+        setAgribotState,
       }}
     >
       {children}

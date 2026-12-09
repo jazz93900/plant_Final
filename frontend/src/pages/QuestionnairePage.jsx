@@ -188,12 +188,6 @@ export default function QuestionnairePage() {
 
   return (
     <div className="questionnaire-page-container">
-      {/* Subtle Background Ambiance */}
-      <div className="q-nature-backdrop">
-        <div className="gradient-blob blob-1" />
-        <div className="gradient-blob blob-2" />
-      </div>
-
       <div className="questionnaire-card-wrapper">
         {/* Progress Bar & Header */}
         <div className="q-progress-box">

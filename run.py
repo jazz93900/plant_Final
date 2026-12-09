@@ -54,7 +54,10 @@ from src.train import get_model, train_model
 from src.evaluate import evaluate_model
 from src.explainability import GradCAM, overlay_heatmap, get_diagnosis_report
 from src.leaf_validator import validate_leaf_image
+from src.species_gate import diagnose_leaf_pipeline
 from PIL import Image
+import io
+import base64
 import torch
 
 
@@ -147,54 +150,52 @@ def cmd_explain(args):
     if not ckpt_path.exists():
         ckpt_path = CHECKPOINT_DIR / "best_model.pth"
 
-    class_names = DEFAULT_CLASSES
-    state_dict = None
-    if ckpt_path.exists():
-        ckpt = torch.load(ckpt_path, map_location=DEVICE)
-        state_dict = ckpt.get("model_state_dict", ckpt)
-        if "class_names" in ckpt:
-            class_names = ckpt["class_names"]
+    if not ckpt_path.exists():
+        print(f"No trained checkpoint found for '{args.arch}' in {CHECKPOINT_DIR}.")
+        return
+
+    ckpt = torch.load(ckpt_path, map_location=DEVICE)
+    state_dict = ckpt.get("model_state_dict", ckpt)
+    class_names = ckpt.get("class_names", DEFAULT_CLASSES)
 
     model = get_model(args.arch, num_classes=len(class_names), pretrained=False)
-    if state_dict is not None:
-        model.load_state_dict(state_dict)
+    model.load_state_dict(state_dict)
 
     model.to(DEVICE)
     model.eval()
 
     pil_img = Image.open(img_path).convert("RGB")
+    result = diagnose_leaf_pipeline(
+        pil_image=pil_img,
+        model=model,
+        class_names=class_names,
+        include_heatmap=True,
+        seg_method="none",
+        device=DEVICE,
+    )
 
-    # Botanical Leaf Quality Gate: check leaf propriety before inference
-    quality = validate_leaf_image(pil_img)
-    if not quality["is_valid_leaf"]:
-        print("\n" + "="*50)
-        print("❌ NON-LEAF IMAGE DETECTED")
+    if not result["success"]:
+        print("\n" + "=" * 50)
+        print(f"❌ {result['error'].upper()}")
         print(f"  Target Image:       {img_path.name}")
-        print(f"  Validation Status:  {quality['code']}")
-        print(f"  Reason:             {quality['reason']}")
-        print("="*50 + "\n")
+        print(f"  Validation Status:  {result['code']}")
+        print(f"  Reason:             {result['reason']}")
+        print("=" * 50 + "\n")
         return
 
-    transform = get_transforms(is_train=False)
-    tensor = transform(pil_img).unsqueeze(0).to(DEVICE)
-
-    cam = GradCAM(model)
-    heatmap, pred_idx, conf = cam.generate_heatmap(tensor)
-    pred_cls = class_names[pred_idx]
-    report = get_diagnosis_report(pred_cls, conf)
-
-    overlaid, _ = overlay_heatmap(pil_img, heatmap)
     out_file = REPORTS_DIR / f"gradcam_explanation_{img_path.stem}.png"
-    overlaid.save(out_file)
+    if result.get("gradcam_heatmap_base64"):
+        overlaid = Image.open(io.BytesIO(base64.b64decode(result["gradcam_heatmap_base64"])))
+        overlaid.save(out_file)
 
-    print("\n" + "="*50)
+    print("\n" + "=" * 50)
     print("AI Diagnostic & XAI Explanation:")
     print(f"  Target Image:       {img_path.name}")
-    print(f"  Diagnosed Disease:  {report['plant']} - {report['condition']}")
-    print(f"  Confidence:         {conf*100:.2f}%")
-    print(f"  Action/Remedy:      {report['remedy']}")
+    print(f"  Diagnosed Disease:  {result['plant']} - {result['condition']}")
+    print(f"  Confidence:         {result['confidence']*100:.2f}%")
+    print(f"  Action/Remedy:      {result['remedy']}")
     print(f"  Heatmap Saved To:   {out_file}")
-    print("="*50 + "\n")
+    print("=" * 50 + "\n")
 
 
 def cmd_app(args):

@@ -51,3 +51,30 @@ export const DARK_THEME = {
   criticalBorder: '#991b1b',
   tabBarBg: '#0f1720',
 };
+
+/**
+ * Centered layout width presets so cards and content columns maintain
+ * comfortable margins and never stretch edge-to-edge on wider screens.
+ */
+export const CONTAINER_WIDTH = {
+  narrow: {
+    width: '90%',
+    maxWidth: 420,
+    alignSelf: 'center',
+  },
+  standard: {
+    width: '90%',
+    maxWidth: 460,
+    alignSelf: 'center',
+  },
+  wide: {
+    width: '92%',
+    maxWidth: 520,
+    alignSelf: 'center',
+  },
+  header: {
+    width: '100%',
+    maxWidth: 680,
+    alignSelf: 'center',
+  },
+};

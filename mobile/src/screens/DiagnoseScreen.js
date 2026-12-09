@@ -165,41 +165,26 @@ export default function DiagnoseScreen({ navigation }) {
         updateLeafSlot(slotIndex, uri, true, null);
       }
     } catch (err) {
-      // Fallback: accept if network fails
-      updateLeafSlot(slotIndex, uri, true, null);
+      updateLeafSlot(slotIndex, null, false, 'Backend unreachable. Unable to verify leaf quality.');
     } finally {
       setValidatingSlot(null);
     }
   };
 
-  // Load 1-Click 3-Leaf Demo Sample
-  const handleLoadDemo = (sample) => {
+  // Load 1-Click 3-Leaf Sample through real backend inference
+  const handleLoadDemo = async (sample) => {
     setAllLeafSlots(sample.leafImages);
-    const mockConsensus = {
-      success: true,
-      is_consensus: true,
-      leaves_analyzed_count: 3,
-      plant: sample.plant,
-      condition: sample.condition,
-      is_healthy: sample.condition.toLowerCase().includes('healthy'),
-      confidence: sample.confidence,
-      inference_latency_ms: 10.8,
-      remedy: sample.remedy,
-      top3_predictions: [
-        { class: `${sample.plant}___${sample.condition.replace(/ /g, '_')}`, probability: sample.confidence },
-        { class: `${sample.plant}___Healthy`, probability: (1 - sample.confidence) * 0.7 },
-        { class: `${sample.plant}___Early_blight`, probability: (1 - sample.confidence) * 0.3 },
-      ],
-      individual_leaves: [
-        { leaf_index: 1, condition: sample.condition, confidence: sample.confidence },
-        { leaf_index: 2, condition: sample.condition, confidence: sample.confidence - 0.01 },
-        { leaf_index: 3, condition: sample.condition, confidence: sample.confidence + 0.01 },
-      ],
-      demoUris: sample.leafImages,
-    };
-    setLatestDiagnosis(mockConsensus);
-    setLatestImageUri(sample.leafImages[0]);
-    setViewMode('original');
+    setAnalyzing(true);
+    try {
+      const data = await predictBatchLeaves(sample.leafImages, apiBaseUrl);
+      setLatestDiagnosis(data);
+      setLatestImageUri(sample.leafImages[0]);
+      setViewMode(data.gradcam_heatmap_base64 ? 'heatmap' : 'original');
+    } catch (err) {
+      Alert.alert('Inference Server Notice', err.message || 'Unable to run diagnosis.');
+    } finally {
+      setAnalyzing(false);
+    }
   };
 
   // Check if at least 1 proper leaf is scanned

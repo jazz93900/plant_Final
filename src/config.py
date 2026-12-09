@@ -95,5 +95,14 @@ DISEASE_REMEDIES = {
     "Leaf_scorch": "Remove infected older foliage after harvest. Apply captan or dodine fungicides before flowering. Avoid dense canopy.",
     
     # General Healthy
-    "healthy": "Crop shows vigorous vegetative growth with no visible foliar lesions. Maintain standard fertilization and drip irrigation."
+    "healthy": "Crop shows vigorous vegetative growth with no visible foliar lesions. Maintain standard fertilization and drip irrigation.",
+    "Yellow_Leaf_Curl_Virus": "Control whitefly vectors using yellow sticky traps and insecticidal soap. Rogue out infected symptomatic plants.",
 }
+
+UNSUPPORTED_PLANT_MESSAGE = (
+    "This plant is not included in the model's training dataset, so it is not trained to evaluate it."
+)
+
+UNCERTAIN_IMAGE_MESSAGE = (
+    "Unable to confidently identify this leaf or condition. Please upload a clearer, well-lit close-up photo of a single leaf."
+)

@@ -26,10 +26,17 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from src.config import CHECKPOINT_DIR, DEFAULT_CLASSES, DEVICE
+from src.config import CHECKPOINT_DIR, DEFAULT_CLASSES, DEVICE, UNCERTAIN_IMAGE_MESSAGE
 from src.dataset import get_transforms
 from src.segmentation import segment_leaf_hsv, segment_leaf_otsu
 from src.leaf_validator import validate_leaf_image, warm_leaf_clip_gate
+from src.species_gate import (
+    diagnose_leaf_pipeline,
+    identify_and_verify_species,
+    build_species_index,
+    _apply_segmentation,
+    _check_condition_coverage,
+)
 from src.models import build_transfer_model, CustomCNN, CBAMCNN
 from src.explainability import GradCAM, overlay_heatmap, get_diagnosis_report
 from src.chatbot import (
@@ -69,19 +76,20 @@ container = ModelContainer()
 
 
 def load_inference_model():
-    """Loads checkpoint weights into memory once at startup."""
+    """Loads trained checkpoint weights into memory once at startup."""
     ckpt_path = CHECKPOINT_DIR / f"{container.arch_name}_best.pth"
     if not ckpt_path.exists():
         ckpt_path = CHECKPOINT_DIR / "best_model.pth"
 
-    class_names = DEFAULT_CLASSES
-    state_dict = None
+    if not ckpt_path.exists():
+        raise FileNotFoundError(
+            f"No trained model checkpoint found for '{container.arch_name}' in {CHECKPOINT_DIR}. "
+            "Refusing to run inference with untrained weights."
+        )
 
-    if ckpt_path.exists():
-        ckpt = torch.load(ckpt_path, map_location=DEVICE)
-        state_dict = ckpt.get("model_state_dict", ckpt)
-        if "class_names" in ckpt:
-            class_names = ckpt["class_names"]
+    ckpt = torch.load(ckpt_path, map_location=DEVICE)
+    state_dict = ckpt.get("model_state_dict", ckpt)
+    class_names = ckpt.get("class_names", DEFAULT_CLASSES)
 
     container.class_names = class_names
 
@@ -92,9 +100,7 @@ def load_inference_model():
     else:
         model = build_transfer_model(container.arch_name, num_classes=len(class_names), pretrained=False)
 
-    if state_dict is not None:
-        model.load_state_dict(state_dict)
-
+    model.load_state_dict(state_dict)
     model.to(DEVICE)
     model.eval()
     container.model = model
@@ -162,88 +168,26 @@ def read_image_from_upload(upload_file: UploadFile) -> Image.Image:
     return Image.open(io.BytesIO(raw_bytes)).convert("RGB")
 
 
+def _decode_base64_image(image_base64: str) -> Image.Image:
+    raw_str = image_base64.strip()
+    if "base64," in raw_str[:100]:
+        _, raw_str = raw_str.split("base64,", 1)
+    img_bytes = base64.b64decode(raw_str)
+    return Image.open(io.BytesIO(img_bytes)).convert("RGB")
+
+
 def _run_single_prediction(pil_image: Image.Image, include_heatmap: bool = True, seg_method: str = "none") -> Dict[str, Any]:
     if container.model is None:
         load_inference_model()
 
-    start_time = time.perf_counter()
-
-    # 1. Botanical Leaf Quality Gate: verify that the image is an authentic plant leaf
-    quality = validate_leaf_image(pil_image)
-    if not quality["is_valid_leaf"]:
-        elapsed_ms = (time.perf_counter() - start_time) * 1000.0
-        return {
-            "success": False,
-            "is_leaf": False,
-            "error": "Non-leaf image detected",
-            "message": quality["reason"],
-            "reason": quality["reason"],
-            "code": quality["code"],
-            "quality_metrics": quality,
-            "plant": None,
-            "condition": None,
-            "is_healthy": None,
-            "confidence": 0.0,
-            "remedy": quality["reason"],
-            "top3_predictions": [],
-            "inference_latency_ms": round(elapsed_ms, 2),
-            "gradcam_heatmap_base64": None
-        }
-
-    # Apply background suppression if requested
-    img_np = np.array(pil_image)
-    if seg_method == "hsv":
-        processed_np, _ = segment_leaf_hsv(img_np)
-        input_pil = Image.fromarray(processed_np)
-    elif seg_method == "otsu":
-        processed_np, _ = segment_leaf_otsu(img_np)
-        input_pil = Image.fromarray(processed_np)
-    else:
-        input_pil = pil_image
-
-    # Preprocess tensor
-    transform = get_transforms(is_train=False)
-    input_tensor = transform(input_pil).unsqueeze(0).to(DEVICE)
-
-    # Prediction and Grad-CAM
-    cam = GradCAM(container.model)
-    heatmap, pred_idx, confidence = cam.generate_heatmap(input_tensor)
-    pred_class = container.class_names[pred_idx] if pred_idx < len(container.class_names) else f"Class_{pred_idx}"
-    report = get_diagnosis_report(pred_class, confidence)
-
-    # Top-3 predictions
-    with torch.no_grad():
-        logits = container.model(input_tensor)
-        probs = F.softmax(logits, dim=1).squeeze().cpu().numpy()
-
-    top3_indices = np.argsort(probs)[-3:][::-1]
-    top3_list = [
-        {"class": container.class_names[i], "probability": float(probs[i])}
-        for i in top3_indices
-    ]
-
-    heatmap_base64 = None
-    if include_heatmap:
-        overlaid_pil, _ = overlay_heatmap(pil_image, heatmap, alpha=0.45)
-        buffer = io.BytesIO()
-        overlaid_pil.save(buffer, format="JPEG", quality=90)
-        heatmap_base64 = base64.b64encode(buffer.getvalue()).decode("utf-8")
-
-    elapsed_ms = (time.perf_counter() - start_time) * 1000.0
-
-    return {
-        "success": True,
-        "is_leaf": True,
-        "plant": report["plant"],
-        "condition": report["condition"],
-        "is_healthy": report["is_healthy"],
-        "confidence": round(confidence, 4),
-        "remedy": report["remedy"],
-        "top3_predictions": top3_list,
-        "inference_latency_ms": round(elapsed_ms, 2),
-        "gradcam_heatmap_base64": heatmap_base64,
-        "quality_metrics": quality
-    }
+    return diagnose_leaf_pipeline(
+        pil_image=pil_image,
+        model=container.model,
+        class_names=container.class_names,
+        include_heatmap=include_heatmap,
+        seg_method=seg_method,
+        device=DEVICE,
+    )
 
 
 class Base64PredictRequest(BaseModel):
@@ -252,15 +196,15 @@ class Base64PredictRequest(BaseModel):
     seg_method: str = "none"
 
 
+class Base64ValidateRequest(BaseModel):
+    image_base64: str
+
+
 @app.post("/predict-json", tags=["Inference"])
 def predict_leaf_disease_json(req: Base64PredictRequest):
     """Classifies a base64 / data-URI leaf photograph (ideal for mobile & web demos)."""
     try:
-        raw_str = req.image_base64.strip()
-        if "base64," in raw_str[:100]:
-            _, raw_str = raw_str.split("base64,", 1)
-        img_bytes = base64.b64decode(raw_str)
-        pil_image = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+        pil_image = _decode_base64_image(req.image_base64)
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Invalid base64 image: {str(e)}")
     return _run_single_prediction(pil_image, include_heatmap=req.include_heatmap, seg_method=req.seg_method)
@@ -316,6 +260,17 @@ def validate_leaf(
     return check_image_leaf_quality(pil_image)
 
 
+@app.post("/validate-leaf-json", tags=["Validation"])
+def validate_leaf_json(req: Base64ValidateRequest):
+    """Validates a base64 / data-URI photograph through the leaf quality gate."""
+    try:
+        pil_image = _decode_base64_image(req.image_base64)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Invalid base64 image: {str(e)}")
+
+    return check_image_leaf_quality(pil_image)
+
+
 @app.post("/predict-batch", tags=["Inference"])
 def predict_batch_leaves(
     files: List[UploadFile] = File(..., description="List of at least 3 leaf images"),
@@ -324,7 +279,7 @@ def predict_batch_leaves(
 ):
     """
     Evaluates multiple leaf photographs simultaneously (e.g. 3 views).
-    Validates leaf propriety and computes multi-leaf average softmax probabilities for high-accuracy consensus.
+    Validates leaf propriety and supported-species membership before computing consensus disease diagnosis.
     """
     if len(files) == 0:
         raise HTTPException(status_code=400, detail="At least 1 leaf image is required (3 recommended).")
@@ -334,10 +289,11 @@ def predict_batch_leaves(
 
     start_time = time.perf_counter()
     transform = get_transforms(is_train=False)
-    cam = GradCAM(container.model)
+    species_to_indices = build_species_index(container.class_names)
 
     leaf_results = []
     accumulated_probs = None
+    verified_species_votes: List[str] = []
     processed_count = 0
 
     for idx, f in enumerate(files):
@@ -349,58 +305,92 @@ def predict_batch_leaves(
                 content={"success": False, "error": f"Image {idx+1} could not be read: {str(e)}"}
             )
 
-        # Validate quality
+        # Stage 1: Validate leaf quality
         quality = check_image_leaf_quality(pil_image)
         if not quality["is_proper"]:
             return JSONResponse(
                 status_code=422,
                 content={
                     "success": False,
+                    "is_leaf": False,
+                    "code": quality["code"],
                     "invalid_leaf_index": idx,
                     "quality_check": quality,
-                    "error": f"Leaf #{idx + 1} is not proper: {quality['reason']}. Please click again or select from gallery."
+                    "reason": quality["reason"],
+                    "error": f"Leaf #{idx + 1} is not proper: {quality['reason']}"
                 }
             )
 
-        # Preprocessing
-        img_np = np.array(pil_image)
-        if seg_method == "hsv":
-            processed_np, _ = segment_leaf_hsv(img_np)
-            input_pil = Image.fromarray(processed_np)
-        elif seg_method == "otsu":
-            processed_np, _ = segment_leaf_otsu(img_np)
-            input_pil = Image.fromarray(processed_np)
-        else:
-            input_pil = pil_image
+        # Stage 2: Species identification & 38-class support gate
+        input_pil = _apply_segmentation(pil_image, seg_method)
+        species_res = identify_and_verify_species(
+            input_pil,
+            model=container.model,
+            class_names=container.class_names,
+            transform=transform,
+            device=DEVICE,
+        )
+        if not species_res["supported"]:
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "success": False,
+                    "is_leaf": True,
+                    "code": species_res["code"],
+                    "invalid_leaf_index": idx,
+                    "reason": species_res["reason"],
+                    "error": species_res["reason"],
+                    "species_verification": species_res["diagnostics"],
+                }
+            )
 
-        input_tensor = transform(input_pil).unsqueeze(0).to(DEVICE)
+        verified_species = species_res["verified_species"]
+        species_indices = species_res["species_indices"]
+        coverage_msg = _check_condition_coverage(
+            verified_species,
+            [container.class_names[i] for i in species_indices],
+            quality["details"],
+            species_res,
+        )
+        if coverage_msg is not None:
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "success": False,
+                    "is_leaf": True,
+                    "code": "UNSUPPORTED_SPECIES",
+                    "invalid_leaf_index": idx,
+                    "reason": coverage_msg,
+                    "error": coverage_msg,
+                    "species_verification": species_res["diagnostics"],
+                }
+            )
 
-        with torch.no_grad():
-            logits = container.model(input_tensor)
-            probs = F.softmax(logits, dim=1).squeeze().cpu().numpy()
-
+        verified_species_votes.append(verified_species)
+        probs = species_res["avg_probs"]
         if accumulated_probs is None:
             accumulated_probs = probs.copy()
         else:
             accumulated_probs += probs
         processed_count += 1
 
-        # Per-leaf prediction
-        pred_idx = int(np.argmax(probs))
-        leaf_pred_class = container.class_names[pred_idx] if pred_idx < len(container.class_names) else f"Class_{pred_idx}"
-        leaf_report = get_diagnosis_report(leaf_pred_class, float(probs[pred_idx]))
+        # Stage 3: Per-leaf disease prediction restricted to verified species
+        best_local = max(species_indices, key=lambda i: float(probs[i]))
+        leaf_pred_class = container.class_names[best_local]
+        leaf_report = get_diagnosis_report(leaf_pred_class, float(probs[best_local]))
 
-        # Grad-CAM heatmap
         heatmap_base64 = None
         if include_heatmaps:
+            input_tensor = transform(input_pil).unsqueeze(0).to(DEVICE)
+            cam = GradCAM(container.model)
             try:
-                heatmap, _, _ = cam.generate_heatmap(input_tensor)
-                overlaid_pil, _ = overlay_heatmap(pil_image, heatmap, alpha=0.45)
-                buf = io.BytesIO()
-                overlaid_pil.save(buf, format="JPEG", quality=85)
-                heatmap_base64 = base64.b64encode(buf.getvalue()).decode("utf-8")
-            except Exception:
-                heatmap_base64 = None
+                heatmap, _, _ = cam.generate_heatmap(input_tensor, target_class_idx=best_local)
+            finally:
+                cam.remove_hooks()
+            overlaid_pil, _ = overlay_heatmap(pil_image, heatmap, alpha=0.45)
+            buf = io.BytesIO()
+            overlaid_pil.save(buf, format="JPEG", quality=85)
+            heatmap_base64 = base64.b64encode(buf.getvalue()).decode("utf-8")
 
         leaf_results.append({
             "leaf_index": idx + 1,
@@ -408,28 +398,43 @@ def predict_batch_leaves(
             "plant": leaf_report["plant"],
             "condition": leaf_report["condition"],
             "is_healthy": leaf_report["is_healthy"],
-            "confidence": round(float(probs[pred_idx]), 4),
+            "confidence": round(float(probs[best_local]), 4),
             "quality": quality,
             "gradcam_heatmap_base64": heatmap_base64
         })
 
-    # Consensus prediction across all valid leaves
+    # Ensure batch leaves agree on plant species rather than mixing uncertain/conflicting species
+    if len(set(verified_species_votes)) > 1:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "success": False,
+                "is_leaf": True,
+                "code": "UNCERTAIN_IDENTIFICATION",
+                "reason": UNCERTAIN_IMAGE_MESSAGE,
+                "error": UNCERTAIN_IMAGE_MESSAGE,
+            }
+        )
+
+    consensus_species = verified_species_votes[0]
+    consensus_indices = species_to_indices[consensus_species]
     avg_probs = accumulated_probs / max(processed_count, 1)
-    consensus_idx = int(np.argmax(avg_probs))
-    consensus_class = container.class_names[consensus_idx] if consensus_idx < len(container.class_names) else f"Class_{consensus_idx}"
+    sorted_species_indices = sorted(consensus_indices, key=lambda i: float(avg_probs[i]), reverse=True)
+    consensus_idx = sorted_species_indices[0]
+    consensus_class = container.class_names[consensus_idx]
     consensus_confidence = float(avg_probs[consensus_idx])
     final_report = get_diagnosis_report(consensus_class, consensus_confidence)
 
-    top3_indices = np.argsort(avg_probs)[-3:][::-1]
     top3_list = [
         {"class": container.class_names[i], "probability": round(float(avg_probs[i]), 4)}
-        for i in top3_indices
+        for i in sorted_species_indices[:3]
     ]
 
     elapsed_ms = (time.perf_counter() - start_time) * 1000.0
 
     return {
         "success": True,
+        "is_leaf": True,
         "is_consensus": True,
         "leaves_analyzed_count": processed_count,
         "plant": final_report["plant"],
@@ -524,15 +529,29 @@ async def voice_chat_with_agribot(
     """Transcribes user speech (Sarvam STT), runs Dr. AgriBot LLM, and optionally synthesizes reply speech."""
     try:
         audio_bytes = await audio.read()
-        if not audio_bytes:
-            raise HTTPException(status_code=400, detail="Empty audio recording received.")
+        if not audio_bytes or len(audio_bytes) < 64:
+            return {
+                "success": False,
+                "transcript": "",
+                "reply": "",
+                "error": "Recording was too short or empty. Please hold and speak clearly for at least 1 second.",
+            }
 
-        transcript = transcribe_audio_bytes(
-            audio_bytes=audio_bytes,
-            filename=audio.filename or "voice.webm",
-            language=language,
-            content_type=audio.content_type or "audio/webm",
-        )
+        try:
+            transcript = transcribe_audio_bytes(
+                audio_bytes=audio_bytes,
+                filename=audio.filename or "voice.webm",
+                language=language,
+                content_type=audio.content_type or "audio/webm",
+            )
+        except Exception as stt_err:
+            return {
+                "success": False,
+                "transcript": "",
+                "reply": "",
+                "error": f"Speech recognition could not process this audio clip ({str(stt_err)}). Please try speaking again.",
+            }
+
         if not transcript:
             return {
                 "success": False,

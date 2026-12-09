@@ -10,6 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, ArrowRight, CheckCircle2, Sparkles } from 'lucide-react-native';
 import { useApp } from '../context/AppContext';
 import { useTranslation } from '../i18n/I18nContext';
+import { CONTAINER_WIDTH } from '../theme';
 
 export default function ProfileQuestionnaireScreen({ navigation }) {
   const { gardeningProfile, saveProfile, theme } = useApp();
@@ -145,7 +146,7 @@ export default function ProfileQuestionnaireScreen({ navigation }) {
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: theme.bgApp }]}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: 'transparent' }]}>
       <ScrollView contentContainerStyle={styles.container}>
         <View style={[styles.card, { backgroundColor: theme.bgCard, borderColor: theme.borderCard }]}>
           <View style={styles.progressHeader}>
@@ -229,7 +230,7 @@ export default function ProfileQuestionnaireScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  container: { padding: 16, paddingBottom: 36, flexGrow: 1, justifyContent: 'center' },
+  container: { ...CONTAINER_WIDTH.narrow, paddingVertical: 16, paddingHorizontal: 8, paddingBottom: 36, flexGrow: 1, justifyContent: 'center' },
   card: { borderRadius: 20, padding: 18, borderWidth: 1 },
   progressHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
   stepCounter: { fontSize: 12, fontWeight: '800' },

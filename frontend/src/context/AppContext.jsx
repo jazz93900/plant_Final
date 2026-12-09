@@ -19,6 +19,7 @@ const AppContext = createContext(null);
 
 const STORAGE_KEY_PROFILE = 'agrivision_gardening_profile';
 const STORAGE_KEY_THEME = 'agrivision_theme';
+const STORAGE_KEY_MASCOT = 'agrivision_mascot';
 
 export function AppProvider({ children }) {
   // Authentication State
@@ -86,6 +87,27 @@ export function AppProvider({ children }) {
       return 'light';
     }
   });
+
+  // AgriBot Mascot State ('mr' | 'ms' & live animation state)
+  const [mascotVariant, setMascotVariantState] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_MASCOT);
+      return saved === 'ms' ? 'ms' : 'mr';
+    } catch {
+      return 'mr';
+    }
+  });
+  const [agribotState, setAgribotState] = useState('idle');
+
+  const setMascotVariant = useCallback((variant) => {
+    const next = variant === 'ms' ? 'ms' : 'mr';
+    setMascotVariantState(next);
+    try {
+      localStorage.setItem(STORAGE_KEY_MASCOT, next);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   // Route & Navigation State
   // Routes: 'welcome' | 'login' | 'questionnaire' | 'scan' | 'triage' | 'results' | 'weather' | 'chat' | 'support'
@@ -337,6 +359,10 @@ export function AppProvider({ children }) {
         backendOnline,
         theme,
         toggleTheme,
+        mascotVariant,
+        setMascotVariant,
+        agribotState,
+        setAgribotState,
       }}
     >
       {children}

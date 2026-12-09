@@ -16,7 +16,7 @@ def pil_to_bytes(pil_img, format="JPEG"):
     return buf.getvalue()
 
 print("=== 1. TEST REAL LEAF PREDICTION ===")
-real_leaf_path = Path("data/samples/Potato___Early_blight/sample_001.jpg")
+real_leaf_path = Path("data/samples/Potato___Early_blight/real_sample_001.jpg")
 with open(real_leaf_path, "rb") as f:
     resp = client.post("/predict", files={"file": ("potato_leaf.jpg", f.read(), "image/jpeg")})
 

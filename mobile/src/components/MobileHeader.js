@@ -18,6 +18,7 @@ import {
 } from 'lucide-react-native';
 import { useApp } from '../context/AppContext';
 import { useTranslation, SUPPORTED_LANGUAGES } from '../i18n/I18nContext';
+import { CONTAINER_WIDTH } from '../theme';
 
 export default function MobileHeader({ title, subtitle }) {
   const {
@@ -31,6 +32,8 @@ export default function MobileHeader({ title, subtitle }) {
     theme,
     themeMode,
     toggleTheme,
+    mascotVariant,
+    setMascotVariant,
   } = useApp();
   const { language, setLanguage } = useTranslation();
 
@@ -53,6 +56,7 @@ export default function MobileHeader({ title, subtitle }) {
           { backgroundColor: theme.bgCard, borderBottomColor: theme.borderCard },
         ]}
       >
+        <View style={styles.headerInner}>
         <View style={styles.brandRow}>
           <View style={[styles.logoBox, { backgroundColor: theme.bgSoftGreen }]}>
             <Text style={styles.logoEmoji}>🌿</Text>
@@ -123,6 +127,7 @@ export default function MobileHeader({ title, subtitle }) {
             </TouchableOpacity>
           )}
         </View>
+        </View>
       </View>
 
       <Modal visible={showSettings} transparent animationType="slide">
@@ -148,6 +153,43 @@ export default function MobileHeader({ title, subtitle }) {
               autoCapitalize="none"
               autoCorrect={false}
             />
+            <Text style={[styles.modalSub, { color: theme.textSub, marginBottom: 8 }]}>
+              AgriBot Garden Mascot
+            </Text>
+            <View style={[styles.modalRow, { justifyContent: 'flex-start', marginBottom: 14 }]}>
+              <TouchableOpacity
+                style={[
+                  styles.modalBtn,
+                  { backgroundColor: mascotVariant === 'mr' ? theme.primary : theme.bgInput },
+                ]}
+                onPress={() => setMascotVariant('mr')}
+              >
+                <Text
+                  style={[
+                    styles.modalBtnText,
+                    { color: mascotVariant === 'mr' ? '#ffffff' : theme.textSub },
+                  ]}
+                >
+                  Mr. AgriBot
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.modalBtn,
+                  { backgroundColor: mascotVariant === 'ms' ? theme.primary : theme.bgInput },
+                ]}
+                onPress={() => setMascotVariant('ms')}
+              >
+                <Text
+                  style={[
+                    styles.modalBtnText,
+                    { color: mascotVariant === 'ms' ? '#ffffff' : theme.textSub },
+                  ]}
+                >
+                  Ms. AgriBot
+                </Text>
+              </TouchableOpacity>
+            </View>
             <View style={styles.modalRow}>
               <TouchableOpacity
                 style={[styles.modalBtn, { backgroundColor: theme.bgInput }]}
@@ -187,12 +229,15 @@ export default function MobileHeader({ title, subtitle }) {
 
 const styles = StyleSheet.create({
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderBottomWidth: 1,
+  },
+  headerInner: {
+    ...CONTAINER_WIDTH.header,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   brandRow: {
     flexDirection: 'row',
@@ -256,6 +301,7 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   modalCard: {
+    ...CONTAINER_WIDTH.narrow,
     borderRadius: 16,
     padding: 18,
     borderWidth: 1,

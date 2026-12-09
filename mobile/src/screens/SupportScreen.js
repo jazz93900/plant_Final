@@ -24,6 +24,7 @@ import { useApp } from '../context/AppContext';
 import { useTranslation, SUPPORTED_LANGUAGES } from '../i18n/I18nContext';
 import { HELPLINE_NUMBER, createSupportTicketApi } from '../config/api';
 import MobileHeader from '../components/MobileHeader';
+import { CONTAINER_WIDTH } from '../theme';
 
 const FAQS = [
   {
@@ -100,7 +101,7 @@ export default function SupportScreen({ navigation }) {
   };
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.bgApp }]}>
+    <View style={[styles.root, { backgroundColor: 'transparent' }]}>
       <MobileHeader />
       <ScrollView contentContainerStyle={styles.container}>
         {/* Helpline Hero */}
@@ -273,7 +274,7 @@ export default function SupportScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  container: { padding: 16, paddingBottom: 36, gap: 12 },
+  container: { ...CONTAINER_WIDTH.standard, paddingVertical: 16, paddingHorizontal: 8, paddingBottom: 36, gap: 12 },
   heroCard: { borderRadius: 18, padding: 18 },
   heroBadge: { color: '#a7f3d0', fontSize: 10, fontWeight: '800', letterSpacing: 0.7 },
   heroTitle: { color: '#ffffff', fontSize: 19, fontWeight: '900', marginTop: 4 },

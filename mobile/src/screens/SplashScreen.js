@@ -10,6 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowRight, Globe, ShieldCheck, Sparkles, Flame, Bot } from 'lucide-react-native';
 import { useApp } from '../context/AppContext';
 import { useTranslation, SUPPORTED_LANGUAGES } from '../i18n/I18nContext';
+import { CONTAINER_WIDTH } from '../theme';
 
 const BRAND_ROTATIONS = [
   {
@@ -56,7 +57,7 @@ export default function SplashScreen({ navigation }) {
   const currentBrand = BRAND_ROTATIONS[rotIdx];
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: theme.bgApp }]}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: 'transparent' }]}>
       <ScrollView contentContainerStyle={styles.container}>
         {/* Top Language Switcher (English, Hindi, Kannada) */}
         <View style={[styles.langBar, { backgroundColor: theme.bgCard, borderColor: theme.borderCard }]}>
@@ -164,7 +165,9 @@ export default function SplashScreen({ navigation }) {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   container: {
-    padding: 20,
+    ...CONTAINER_WIDTH.standard,
+    paddingVertical: 20,
+    paddingHorizontal: 8,
     paddingBottom: 36,
     flexGrow: 1,
     justifyContent: 'space-between',

@@ -24,6 +24,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { useTranslation } from '../i18n/I18nContext';
 import MobileHeader from '../components/MobileHeader';
+import { CONTAINER_WIDTH } from '../theme';
 
 const POPULAR_CITIES = [
   { name: 'Pune, Maharashtra', lat: 18.5204, lon: 73.8567 },
@@ -80,7 +81,7 @@ export default function WeatherScreen() {
   };
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.bgApp }]}>
+    <View style={[styles.root, { backgroundColor: 'transparent' }]}>
       <MobileHeader />
       <ScrollView contentContainerStyle={styles.container}>
         <View style={styles.headerRow}>
@@ -211,7 +212,7 @@ export default function WeatherScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  container: { padding: 16, paddingBottom: 36, gap: 12 },
+  container: { ...CONTAINER_WIDTH.standard, paddingVertical: 16, paddingHorizontal: 8, paddingBottom: 36, gap: 12 },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   iconBadge: { width: 46, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 19, fontWeight: '800' },

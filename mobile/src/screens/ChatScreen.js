@@ -41,6 +41,7 @@ import {
   HELPLINE_NUMBER,
 } from '../config/api';
 import MobileHeader from '../components/MobileHeader';
+import { CONTAINER_WIDTH } from '../theme';
 
 export default function ChatScreen() {
   const {
@@ -51,6 +52,7 @@ export default function ChatScreen() {
     triageData,
     addTicket,
     theme,
+    setAgribotState,
   } = useApp();
   const { language, setLanguage, t } = useTranslation();
 
@@ -69,6 +71,34 @@ export default function ChatScreen() {
 
   const scrollRef = useRef(null);
   const lastGreetingKeyRef = useRef('');
+  const mascotTimerRef = useRef(null);
+
+  const pulseMascotState = (nextState, durationMs = 3000) => {
+    if (mascotTimerRef.current) clearTimeout(mascotTimerRef.current);
+    setAgribotState(nextState);
+    mascotTimerRef.current = setTimeout(() => {
+      setAgribotState('idle');
+    }, durationMs);
+  };
+
+  useEffect(() => {
+    if (loading) {
+      setAgribotState('thinking');
+    } else if (isRecording || inputText.trim().length > 0) {
+      setAgribotState('listening');
+    } else if (errorMsg) {
+      setAgribotState('error');
+    } else {
+      setAgribotState('idle');
+    }
+  }, [loading, isRecording, inputText, errorMsg, setAgribotState]);
+
+  useEffect(() => {
+    return () => {
+      if (mascotTimerRef.current) clearTimeout(mascotTimerRef.current);
+      setAgribotState('idle');
+    };
+  }, [setAgribotState]);
 
   useEffect(() => {
     if (audioSource && audioPlayer) {
@@ -186,6 +216,7 @@ export default function ChatScreen() {
     if (voiceEnabled && (res.audio_id || res.audio_base64)) {
       playTtsFromResult(res);
     }
+    pulseMascotState(res.submitted_ticket ? 'success' : 'answering', 3200);
   };
 
   const handleSendText = async () => {
@@ -218,6 +249,11 @@ export default function ChatScreen() {
   const startRecording = async () => {
     setErrorMsg('');
     try {
+      try {
+        if (audioPlayer?.playing) audioPlayer.pause();
+      } catch {
+        // ignore
+      }
       const perm = await requestRecordingPermissionsAsync();
       if (!perm.granted) {
         Alert.alert('Microphone Permission', 'Please allow microphone access to talk with Dr. AgriBot.');
@@ -240,9 +276,14 @@ export default function ChatScreen() {
     setLoading(true);
     try {
       await audioRecorder.stop();
-      const uri = audioRecorder.uri;
+      const uri = audioRecorder.uri || audioRecorder.getStatus?.()?.url;
+      await setAudioModeAsync({
+        playsInSilentMode: true,
+        allowsRecording: false,
+      }).catch(() => {});
+
       if (!uri) {
-        setLoading(false);
+        setErrorMsg('No audio recording was captured. Please try speaking again.');
         return;
       }
 
@@ -273,15 +314,16 @@ export default function ChatScreen() {
   const diagCtx = buildDiagnosisContext();
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.bgApp }]}>
+    <View style={[styles.root, { backgroundColor: 'transparent' }]}>
       <MobileHeader />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 60 : 0}
       >
+        <View style={styles.chatColumn}>
         {/* Top Controls: Language Chips (EN/HI/KN) + Voice Reply Toggle */}
-        <View style={[styles.topStrip, { backgroundColor: theme.bgCard, borderBottomColor: theme.borderCard }]}>
+        <View style={[styles.topStrip, { backgroundColor: theme.bgCard, borderColor: theme.borderCard }]}>
           <View style={styles.langRow}>
             {SUPPORTED_LANGUAGES.map((l) => {
               const active = language === l.code;
@@ -455,7 +497,7 @@ export default function ChatScreen() {
         )}
 
         {/* Input & Mic Dock */}
-        <View style={[styles.inputDock, { backgroundColor: theme.bgCard, borderTopColor: theme.borderCard }]}>
+        <View style={[styles.inputDock, { backgroundColor: theme.bgCard, borderColor: theme.borderCard }]}>
           <TouchableOpacity
             style={[
               styles.micBtn,
@@ -498,6 +540,7 @@ export default function ChatScreen() {
             <Send size={17} color="#ffffff" />
           </TouchableOpacity>
         </View>
+        </View>
       </KeyboardAvoidingView>
     </View>
   );
@@ -505,13 +548,19 @@ export default function ChatScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  chatColumn: {
+    flex: 1,
+    ...CONTAINER_WIDTH.wide,
+  },
   topStrip: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderBottomWidth: 1,
+    marginTop: 10,
+    borderWidth: 1,
+    borderRadius: 14,
   },
   langRow: { flexDirection: 'row', gap: 6 },
   langPill: { paddingHorizontal: 11, paddingVertical: 6, borderRadius: 999 },
@@ -520,7 +569,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginHorizontal: 12,
     marginTop: 8,
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -532,7 +580,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginHorizontal: 12,
     marginTop: 6,
     padding: 10,
     borderRadius: 10,
@@ -540,7 +587,7 @@ const styles = StyleSheet.create({
   },
   callStripText: { flex: 1, fontSize: 12, fontWeight: '700' },
   callNowPill: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
-  messagesList: { padding: 12, gap: 10, paddingBottom: 18 },
+  messagesList: { paddingVertical: 12, paddingHorizontal: 4, gap: 10, paddingBottom: 18 },
   bubble: {
     flexDirection: 'row',
     gap: 8,
@@ -568,7 +615,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     padding: 10,
-    borderTopWidth: 1,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderRadius: 16,
   },
   micBtn: {
     width: 42,

@@ -14,6 +14,7 @@ import { ArrowLeft, ArrowRight, Clock, Activity, Droplets, Sprout } from 'lucide
 import { useApp } from '../context/AppContext';
 import { useTranslation } from '../i18n/I18nContext';
 import MobileHeader from '../components/MobileHeader';
+import { CONTAINER_WIDTH } from '../theme';
 
 export default function TriageScreen({ navigation }) {
   const { scanSpecimen, triageData, setTriageData, executeDiagnosis, isDiagnosing, theme } = useApp();
@@ -99,7 +100,7 @@ export default function TriageScreen({ navigation }) {
   );
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.bgApp }]}>
+    <View style={[styles.root, { backgroundColor: 'transparent' }]}>
       <MobileHeader />
       <ScrollView contentContainerStyle={styles.container}>
         {scanSpecimen?.uri && (
@@ -171,7 +172,7 @@ export default function TriageScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  container: { padding: 16, paddingBottom: 36 },
+  container: { ...CONTAINER_WIDTH.standard, paddingVertical: 16, paddingHorizontal: 8, paddingBottom: 36 },
   thumbBar: {
     flexDirection: 'row',
     alignItems: 'center',
